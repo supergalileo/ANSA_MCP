@@ -399,6 +399,20 @@ def main():
 
     plan, rows, unknown = plan_moves(out)
 
+    # 幂等：目标目录里已有的文件不必再计划移动，否则对账表会把
+    # "源子目录里还在的原件"算成待移动，报出假的差 -N
+    for _d in list(plan.keys()):
+        kept = []
+        for _src, _name in plan[_d]:
+            _dst = os.path.join(out, _d, _name)
+            if os.path.abspath(_src) == os.path.abspath(_dst) or os.path.exists(_dst):
+                continue
+            kept.append((_src, _name))
+        if kept:
+            plan[_d] = kept
+        else:
+            del plan[_d]
+
     print("=" * 64)
     print("整理计划" + ("（真执行）" if args.apply else "（演练，加 --apply 真移动）"))
     print("=" * 64)

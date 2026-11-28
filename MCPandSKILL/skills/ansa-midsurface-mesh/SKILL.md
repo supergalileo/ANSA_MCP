@@ -385,6 +385,16 @@ gave 10 blocks, and rebuilding topology *before* Casting dropped the perimeter
 rate to 19.5%. `thickness_tolerance` 1.0/3.0/5.0/8.0 gave 20/33/37/22%, so no  
 setting of it fixes this.
 
+On the 553-reference BIW run (11 `skin_failed` parts) the result flipped on one  
+of them: bracket `A0072601098` (354 faces) made `MiddleGeometry` emit 124 faces  
+and `middle` meshed **2 930 shells in one block in 4.5 s**, while `autosurf` never  
+returned - no output for 12 min with the CPU parked, i.e. it hung rather than  
+failed. So `autosurf` can hang on a part that is not a closed volume, and a batch  
+runner needs a per-part timeout; when it does hang, `"casting": "middle"` is the  
+escape hatch and the block-count penalty is not a law. Two other parts of the same  
+set (`A0072600115`, `A0072600120`) came back from `autosurf` with a 51% thickness  
+spread (0.91-1.84 mm) - check `spread` before trusting the median thickness.
+
 So the trade is **connectivity against control**: MidSurfAuto emits `SHELL` only  
 (no `FACE`), meshes with its own algorithm, and exposes only `length` - your  
 `.ansa_mpar` / `.ansa_qual` do not drive it. A single-block mesh is worth more  
