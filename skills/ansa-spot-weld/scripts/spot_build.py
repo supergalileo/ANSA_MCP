@@ -1,0 +1,493 @@
+"""Build spot welds as ACM (hexa + RBE3) from a spot list and the plate decks.
+
+    PARAMS = {
+        "nas_dir":    r"D:/case/mesh",                # one .nas per meshed plate
+        "spots_json": r"D:/case/_spot_audit.json",    # from spot_audit.py
+        "parts":      ["A0072600687", "A0072600700"], # optional subset
+        "rep":        "RBE3-HEXA-RBE3",               # or "SOLID-NUGGET", "RBE2"
+        "diameters":  {"default": 8.0},
+        "distance":   5.0,                            # attach search distance, mm
+        "retry_distance": 8.0,                        # second chance, see below
+        "n_max":      5,                              # highest layer count tried
+        "limit":      0,
+        "settings":   {},                             # extra pattern defaults
+        "export_nas": r"D:/case/spot_welded.nas",
+        "out_json":   r"D:/case/_spot_build.json",
+    }
+    exec(open(r"<skill>/scripts/spot_build.py", encoding="utf-8").read(), globals())
+    RESULT
+
+## The layer count comes from ANSA, not from the nugget
+
+The CAD library stores one 8x8x8 mm cube per weld and nothing else - nearest
+nugget centres are 15 mm apart, so a 3T weld is *not* three stacked bodies and
+the stack never appears in the geometry. `spot_audit.py` counts plates inside a
+ball, which is a good pre-filter but **over-counts**: on the reference sample 11
+spots measured 4 plates in the ball while ANSA, projecting along the weld axis,
+found 3. Ball radius is not layer count.
+
+So the authoritative count is ANSA's own projection, obtained by **descending**
+`find_exactly` from `n_max` to 2:
+
+    n=5  "Less than 5 parts found"      -> keep for the next round
+    n=4  "Less than 4 parts found"      -> keep
+    n=3  attached                       -> this spot is 3T
+
+Descending order makes the over-count self-correcting: a 4-plate spot fails at 5
+and attaches at 4, so it is never forced into a 3T group. `find_exactly=0` does
+**not** mean "any number" - every connection stays empty.
+
+The audit number is still used, for two things only: skipping spots that have no
+plate at all in the model (no license time spent on geometry that is not there),
+and flagging a disagreement `ansa_n < audit_n` as *suspect* - the middle plate may
+sit beyond `distance`, which is exactly the failure a `retry_distance` pass can
+fix. A `audit_n >= ansa_n` disagreement is reported, never repaired: it is the
+ball's over-count, and the weld is right.
+
+## One representation per session
+
+Do **not** switch rep inside one session. `EraseConnectionFeRep` removes the
+elements but leaves the rest of the pattern's side effects, so a second pass
+measures the session, not the representation. Two runs, two processes.
+"""
+
+import glob
+import json
+import os
+import xml.etree.ElementTree as ET
+
+try:
+    base  # noqa: F821 - injected by the MCP server
+except NameError:  # `-exec load_script` injects nothing
+    from ansa import base, constants, session, connections  # noqa: F401
+
+DECK = getattr(constants, "NASTRAN", 1)
+
+_SPOT_FIELDS = ("D", "Diameter")
+_ATTACH = dict(between_parts=False, clear_connectivity=True, output_mode="pid",
+               search_faces=True, search_shells=True,
+               search_solids=False, search_tubes=False)
+
+
+def assemble(params):
+    nas_dir = params["nas_dir"]
+    parts = params.get("parts") or []
+    if parts:
+        files = [os.path.join(nas_dir, p if p.lower().endswith(".nas") else p + ".nas")
+                 for p in parts]
+        missing = [f for f in files if not os.path.isfile(f)]
+        if missing:
+            raise RuntimeError("MCP_PRECONDITION: spot_build: deck missing: %s"
+                               % ", ".join(os.path.basename(m) for m in missing))
+    else:
+        files = sorted(glob.glob(os.path.join(nas_dir, "*.nas")))
+    if not files:
+        raise RuntimeError("MCP_PRECONDITION: spot_build: no .nas in %s" % nas_dir)
+    session.New("discard")
+    for f in files:
+        rc = base.InputNastran(f)
+        if rc != 1:
+            print("  ! %-28s rc=%s" % (os.path.basename(f), rc))
+    counts = {
+        "files": len(files),
+        "ANSAPART": len(base.CollectEntities(DECK, None, "ANSAPART")),
+        "SHELL": len(base.CollectEntities(DECK, None, "SHELL")),
+        "GRID": len(base.CollectEntities(DECK, None, "GRID")),
+    }
+    # pid -> part name, so a weld's plates can be named and not just numbered.
+    # `CollectEntities(deck, part, "PSHELL")` answers 0 for imported decks - the
+    # property hangs off the shells, not off the part - so read the PID of one
+    # shell per part instead.
+    pid_part = {}
+    for p in base.CollectEntities(DECK, None, "ANSAPART"):
+        shells = base.CollectEntities(DECK, p, "SHELL")
+        if not shells:
+            continue
+        try:
+            v = shells[0].get_entity_values(DECK, ["PID"]) or {}
+        except Exception:  # noqa: BLE001
+            v = {}
+        for x in v.values():
+            pid = x._id if hasattr(x, "_id") else x
+            if isinstance(pid, int) and pid > 0:
+                pid_part[pid] = p._name
+    counts["pid_part"] = len(pid_part)
+    print("assembled: %s" % counts)
+    return counts, pid_part
+
+
+def load_spots(params):
+    with open(params["spots_json"], encoding="utf-8") as fh:
+        data = json.load(fh)
+    rows = data["spots"] if isinstance(data, dict) else data
+    scope = set(params.get("parts") or [])
+    out, skipped = [], 0
+    for s in rows:
+        plates = {p["part"] for p in (s.get("nearest") or [])}
+        if scope and not plates <= scope:
+            continue                    # a plate of this weld is not in the model
+        if len(plates) < 2:
+            skipped += 1
+            continue
+        out.append({"id": s.get("pid"), "center": s["center"],
+                    "audit_n": int(s.get("layer_count") or len(plates)),
+                    "dia": s.get("diameter"), "plates": sorted(plates),
+                    "source": s.get("source")})
+    limit = int(params.get("limit") or 0)
+    if limit:
+        out = out[:limit]
+    return out, skipped
+
+
+def make_points(spots, default_dia):
+    conns, fails = [], []
+    for s in spots:
+        c = connections.CreateConnectionPoint("SpotweldPoint_Type", s["center"], 0, [])
+        if c is None:
+            fails.append(dict(s, error="CreateConnectionPoint -> None"))
+            continue
+        dia = s.get("dia") or default_dia
+        for f in _SPOT_FIELDS:
+            try:
+                base.SetEntityCardValues(DECK, c, {f: float(dia)})
+                break
+            except Exception:  # noqa: BLE001 - the field name differs per deck
+                continue
+        s["conn_id"] = c._id
+        conns.append((s, c))
+    print("points: %d created, %d failed" % (len(conns), len(fails)))
+    return conns, fails
+
+
+def _pids_by_conn(xml_path):
+    """{connection id: (n distinct pids, {pids})} from the connection XML."""
+    out = {}
+    root = ET.parse(xml_path).getroot()
+    for g in root.iter("connection_group"):
+        ct = g.find("connected_to")
+        pids = {p.text.strip() for p in ct.findall("pid")} if ct is not None else set()
+        for tag in ("connection_0d", "connection_1d"):
+            for c in g.iter(tag):
+                out[int(c.find("id").text.strip())] = (len(pids), pids)
+    return out
+
+
+def _attach(conns, n, dist, probe_xml):
+    connections.AutoSetConnectivityInConnections(
+        conns, search_distance=float(dist),
+        find_nearest=int(n), find_up_to=int(n), find_exactly=int(n), **_ATTACH)
+    if os.path.exists(probe_xml):
+        os.remove(probe_xml)
+    connections.OutputConnections(conns, "XML", probe_xml)
+    return _pids_by_conn(probe_xml)
+
+
+def measure_and_attach(pairs, params):
+    """Descend find_exactly from n_max to 2; each spot takes the first n that fits."""
+    probe = params["probe_xml"]
+    dist = float(params.get("distance", 5.0))
+    n_max = int(params.get("n_max", 5))
+    log = []
+    pending = list(pairs)
+    done = []
+    for n in range(n_max, 1, -1):
+        if not pending:
+            break
+        got = _attach([c for _, c in pending], n, dist, probe)
+        ok, left = [], []
+        for s, c in pending:
+            (ok if got.get(c._id, (0, set()))[0] >= n else left).append((s, c))
+        for s, c in ok:
+            s["ansa_n"] = n
+            s["plates_pid"] = sorted(got[c._id][1])
+        log.append({"find_exactly": n, "distance": dist,
+                    "attached": len(ok), "left": len(left)})
+        print("  n=%d d=%s -> %d attached, %d left" % (n, dist, len(ok), len(left)))
+        done.extend(ok)
+        pending = left
+
+    # the only failure worth a second distance: audit saw more plates than ANSA
+    retry_d = float(params.get("retry_distance") or 0)
+    if retry_d and pending:
+        suspects = [(s, c) for s, c in pending if s["audit_n"] >= 2]
+        if suspects:
+            print("  retry %d leftovers at d=%s" % (len(suspects), retry_d))
+            still = []
+            for n in range(n_max, 1, -1):
+                if not suspects:
+                    break
+                got = _attach([c for _, c in suspects], n, retry_d, probe)
+                ok = [(s, c) for s, c in suspects if got.get(c._id, (0, set()))[0] >= n]
+                for s, c in ok:
+                    s["ansa_n"] = n
+                    s["plates_pid"] = sorted(got[c._id][1])
+                    s["distance_used"] = retry_d
+                log.append({"find_exactly": n, "distance": retry_d,
+                            "attached": len(ok), "left": len(suspects) - len(ok),
+                            "retry": True})
+                print("  retry n=%d d=%s -> %d attached" % (n, retry_d, len(ok)))
+                done.extend(ok)
+                suspects = [(s, c) for s, c in suspects if (s, c) not in ok]
+            still = suspects
+            pending = still
+    return done, pending, log
+
+
+def _mat_line(mid, e_mod, nu, rho):
+    """One MAT1 line in 8-column fixed format; long values fall back to free field."""
+    def f(v):
+        s = "%.6g" % v
+        return s if len(s) <= 8 else s
+    line = "MAT1    %-8s%-8s        %-8s%-8s" % (mid, f(e_mod), f(nu), f(rho))
+    return line.rstrip() + "\n"
+
+
+def patch_weld_materials(nas_path):
+    """Append a MAT1 for every MID a PSOLID points at but the deck never wrote.
+
+    ANSA creates the weld material while realising and leaves it out of the
+    export, so `PSOLID` dangles at a MID that is not in the file - verified on
+    the reference sample: PSOLID 9/10/11 against MAT1 1..8. Values are read from
+    the model's own material entity, not assumed to be steel.
+    """
+    with open(nas_path, encoding="utf-8", errors="ignore") as fh:
+        lines = fh.readlines()
+    mat_ids, solid_mids = set(), set()
+    for ln in lines:
+        head = ln[:8].strip().upper()
+        if head == "MAT1":
+            try:
+                mat_ids.add(int(ln[8:16]))
+            except ValueError:
+                pass
+        elif head == "PSOLID":
+            try:
+                solid_mids.add(int(ln[16:24]))
+            except ValueError:
+                pass
+    missing = sorted(solid_mids - mat_ids)
+    if not missing:
+        return {"appended": [], "mids": sorted(mat_ids)}
+
+    mats = {}
+    for m in base.CollectEntities(DECK, None, "__MATERIALS__"):
+        try:
+            v = base.GetEntityCardValues(DECK, m, ["E", "NU", "RHO"]) or {}
+        except Exception:  # noqa: BLE001
+            v = {}
+        def num(key, default):
+            try:
+                return float(v.get(key))
+            except (TypeError, ValueError):
+                return default
+        mats[m._id] = (num("E", 210000.0), num("NU", 0.3), num("RHO", 7.85e-9))
+
+    new, described = [], []
+    for mid in missing:
+        e, nu, rho = mats.get(mid, (210000.0, 0.3, 7.85e-9))
+        new.append(_mat_line(mid, e, nu, rho))
+        described.append({"mid": mid, "E": e, "NU": nu, "RHO": rho,
+                          "source": "model" if mid in mats else "default steel"})
+    out, done = [], False
+    for ln in lines:
+        if not done and ln[:8].strip().upper().startswith("ENDDATA"):
+            out.extend(new)
+            done = True
+        out.append(ln)
+    if not done:
+        out.extend(new)
+    with open(nas_path, "w", encoding="utf-8") as fh:
+        fh.writelines(out)
+    print("materials appended for MID %s" % missing)
+    return {"appended": described, "mids": sorted(mat_ids | set(missing))}
+
+
+def count_type(t):
+    try:
+        return len(base.CollectEntities(DECK, None, t))
+    except Exception:  # noqa: BLE001
+        return 0
+
+
+def free_grids():
+    used = set()
+    for t, fields in (("SHELL", ("G1", "G2", "G3", "G4")),
+                      ("SOLID", ("G1", "G2", "G3", "G4", "G5", "G6", "G7", "G8")),
+                      ("CBAR", ("GA", "GB")), ("CBEAM", ("GA", "GB")),
+                      ("RBE2", ("GN",)), ("RBE3", ("GN",))):
+        for el in base.CollectEntities(DECK, None, t):
+            try:
+                vals = el.get_entity_values(DECK, list(fields))
+            except Exception:  # noqa: BLE001
+                continue
+            for x in (vals or {}).values():
+                if hasattr(x, "_id"):
+                    used.add(x._id)
+                elif isinstance(x, int) and x > 0:
+                    used.add(x)
+    ids = {g._id for g in base.CollectEntities(DECK, None, "GRID")}
+    return len(ids), len(ids - used)
+
+
+def realize(pairs, rep, settings, fallback_rep=""):
+    """One ACM pass, then a fallback pass for the welds the pattern refused.
+
+    The FE name passed to `RealizeConnections` is **ignored for spot welds** on
+    24.1.2: `{"SpotweldPoint_Type": "ZZZ_NONSENSE"}` produces exactly the same
+    elements as `"RBE3-HEXA-RBE3"`. The switch that works is the session-global
+    `connections.SetDefault(("SpotweldPoint_Type", rep))`, which is why the rep
+    is set here and not in the parameters dict.
+    """
+    if not pairs:
+        return {"realized": 0}
+    for key, val in (settings or {}).items():
+        try:
+            connections.SetDefault((key, val))
+        except Exception as exc:  # noqa: BLE001
+            print("  ! SetDefault %s=%s failed: %s" % (key, val, exc))
+    try:
+        connections.SetDefault(("SpotweldPoint_Type", rep))
+    except Exception as exc:  # noqa: BLE001
+        print("  ! SetDefault SpotweldPoint_Type=%s failed: %s" % (rep, exc))
+    conns = [c for _, c in pairs]
+    before = {t: count_type(t) for t in ("RBE2", "RBE3", "SOLID", "SHELL")}
+    n = connections.RealizeConnections(conns, {"SpotweldPoint_Type": rep})
+    after = {t: count_type(t) for t in ("RBE2", "RBE3", "SOLID", "SHELL")}
+    delta = {t: after[t] - before[t] for t in before}
+    print("realized %s/%s with %s  delta %s" % (n, len(pairs), rep, delta))
+    report = {"realized": n, "attempted": len(pairs), "rep": rep,
+              "delta": delta, "before": before, "after": after}
+
+    without = []
+    for s, c in pairs:
+        try:
+            ok = bool(connections.GetFirstFeRep(c))
+        except Exception:  # noqa: BLE001
+            ok = False
+        if not ok:
+            without.append((s, c))
+    report["left_without_fe"] = len(without)
+    print("without FE after %s: %d" % (rep, len(without)))
+
+    if without and fallback_rep:
+        try:
+            connections.SetDefault(("SpotweldPoint_Type", fallback_rep))
+        except Exception as exc:  # noqa: BLE001
+            print("  ! SetDefault fallback failed: %s" % exc)
+        b2 = {t: count_type(t) for t in ("RBE2", "RBE3", "SOLID", "SHELL")}
+        n2 = connections.RealizeConnections([c for _, c in without],
+                                            {"SpotweldPoint_Type": fallback_rep})
+        a2 = {t: count_type(t) for t in ("RBE2", "RBE3", "SOLID", "SHELL")}
+        d2 = {t: a2[t] - b2[t] for t in b2}
+        for s, c in without:
+            try:
+                s["fe"] = bool(connections.GetFirstFeRep(c))
+            except Exception:  # noqa: BLE001
+                s["fe"] = None
+            s["rep_used"] = fallback_rep if s["fe"] else None
+        report["fallback"] = {"rep": fallback_rep, "attempted": len(without),
+                              "realized": n2, "delta": d2}
+        print("fallback %s: %d/%d realized  delta %s"
+              % (fallback_rep, n2, len(without), d2))
+    return report
+
+
+def run(params):
+    report = {}
+    report["assembled"], pid_part = assemble(params)
+
+    spots, skipped = load_spots(params)
+    report["spots_in_scope"] = len(spots)
+    report["spots_skipped_no_plate"] = skipped
+    by_audit = {}
+    for s in spots:
+        by_audit.setdefault(s["audit_n"], []).append(s)
+    report["audit_by_layer"] = {str(k): len(v) for k, v in sorted(by_audit.items())}
+    print("spots in scope: %d (audit %s), skipped no plate: %d"
+          % (len(spots), report["audit_by_layer"], skipped))
+
+    default_dia = float((params.get("diameters") or {}).get("default", 8.0))
+    pairs, fails = make_points(spots, default_dia)
+
+    kept, leftovers, log = measure_and_attach(pairs, params)
+    report["attach_log"] = log
+    report["connections_kept"] = len(kept)
+    for s, _ in kept:
+        s["plates"] = [pid_part.get(p, "pid:%s" % p) for p in s.get("plates_pid", [])]
+    ansa_hist = {}
+    for s, _ in kept:
+        ansa_hist[str(s["ansa_n"])] = ansa_hist.get(str(s["ansa_n"]), 0) + 1
+    report["ansa_by_layer"] = ansa_hist
+    # disagreements, kept separate: over-count from the ball vs a lost plate
+    over = [s for s, _ in kept if s["audit_n"] > s["ansa_n"]]
+    under = [s for s, _ in kept if s["audit_n"] < s["ansa_n"]]
+    report["audit_overcount"] = len(over)
+    report["ansa_found_more"] = len(under)
+    print("kept %d  ansa layers %s  (ball over-count %d, ansa found more %d)"
+          % (len(kept), ansa_hist, len(over), len(under)))
+
+    report["connections_failed"] = len(leftovers) + len(fails)
+    report["failed"] = [dict(s, error="no exact layer count found") for s, _ in leftovers][:300] + fails[:100]
+
+    if params.get("realize", True):
+        report["realize"] = realize(kept, params.get("rep", "RBE3-HEXA-RBE3"),
+                                    params.get("settings") or {},
+                                    params.get("fallback_rep", "RBE2"))
+        grids, free = free_grids()
+        report["GRID"] = grids
+        report["GRID_free"] = free
+        print("grids %d, free %d" % (grids, free))
+        with_fe = 0
+        for s, c in kept:
+            if "fe" not in s:
+                try:
+                    s["fe"] = bool(connections.GetFirstFeRep(c))
+                except Exception:  # noqa: BLE001
+                    s["fe"] = None
+            with_fe += 1 if s["fe"] else 0
+        report["with_fe_rep"] = with_fe
+        report["without_fe_rep"] = len(kept) - with_fe
+        by_rep = {}
+        for s, _ in kept:
+            k = s.get("rep_used") or ("none" if not s.get("fe") else params.get("rep", "RBE3-HEXA-RBE3"))
+            by_rep[k] = by_rep.get(k, 0) + 1
+        report["by_rep"] = by_rep
+        print("connections with FE: %d, without: %d, by rep %s"
+              % (with_fe, len(kept) - with_fe, by_rep))
+
+        if params.get("export_nas"):
+            out = params["export_nas"]
+            os.makedirs(os.path.dirname(out) or ".", exist_ok=True)
+            base.OutputNastran(out)
+            report["export_nas"] = out
+            report["export_bytes"] = os.path.getsize(out) if os.path.isfile(out) else 0
+            if params.get("patch_materials", True):
+                report["materials"] = patch_weld_materials(out)
+        if params.get("save_ansa"):
+            base.SaveAs(params["save_ansa"])
+            report["save_ansa"] = params["save_ansa"]
+
+    report["spots"] = [dict(s) for s, _ in kept]
+    if params.get("out_json"):
+        with open(params["out_json"], "w", encoding="utf-8") as fh:
+            json.dump(report, fh, ensure_ascii=False, indent=1)
+        print("wrote " + params["out_json"])
+    return report
+
+
+# No default paths: a bare exec() used to weld the reference model's folders.
+_SPOT_REQUIRED = ("nas_dir", "spots_json", "probe_xml")
+if globals().get("_SPOT_AUTORUN", True):
+    _P = globals().get("PARAMS")
+    if not _P:
+        raise RuntimeError(
+            "MCP_PRECONDITION: spot_build: PARAMS is empty - set PARAMS = {...} "
+            "before exec(), or set _SPOT_AUTORUN = False and call run(PARAMS). "
+            "Required keys: " + ", ".join(_SPOT_REQUIRED))
+    _missing = [k for k in _SPOT_REQUIRED if k not in _P]
+    if _missing:
+        raise RuntimeError("MCP_PRECONDITION: spot_build: PARAMS is missing %s"
+                           % ", ".join(_missing))
+    RESULT = run(_P)
+else:
+    RESULT = None

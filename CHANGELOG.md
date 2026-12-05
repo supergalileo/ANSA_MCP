@@ -7,6 +7,53 @@ README / USAGE 不再各自写版本号，改动到这里就同步。
 
 ## 2026-12-05
 
+### 新增：`ansa-spot-weld` 技能（焊点 ACM，层数实测）与 BIW 553 件全量实测
+
+点焊是 BIW 里数量最大的一类连接（本模型 5 792 个），此前只有缝焊技能，点焊一直是
+「接口同源但没验证」的状态。这一版把它做成可跑的技能，并在真实模型上跑通。
+
+**层数不能从焊球读出来。** 连接参考库里每颗焊点就是一个 8×8×8 mm 立方熔核
+（4 个面、最近球心间距 15.1 mm），3T 焊点**不是**三个叠起来的 body，"小球"只是屏
+幕上的样子。所以层数是**板子的属性**，只有两个来源：离线球半径（会多算）和 ANSA
+自己的投影（权威）。技能走后者：`find_exactly` 从 5 降到 2 逐级试，第一个能满足的
+n 就是该点的层数；降序让「球多算成 4T、实际 3T」自动收敛到 3。
+
+**实测（8 件样本，205 931 壳）**：球半径 r=6 报 99×2T / 115×3T / 11×4T，ANSA 实测
+99×2T / 117×3T / 7×4T——球多算 4 个 4T，从不多算成 3T。223 个点里 209 个出 ACM
+（+2 152 RBE3、+329 CHEXA），14 个 ACM 建不出的用 RBE2 兜底，自由节点 0。
+`CHEXA = 99×1 + 106×2 + 7×3 = 329`，**每个板间隙一块砖**，2T 一块、3T 两块、4T 三块。
+
+**全量（381 个 deck，1 591 934 壳，215 s）**：4 734 个点在模型里，层数 2T 2 621 /
+3T 1 812 / 4T 279 / 5T 9；4 721 个挂上并出 FE（ACM 4 375 + RBE2 346），CHEXA 6 451、
+RBE3 43 304、自由节点 0、`PSOLID`→`MAT1` 全闭环。1 068 个点没有板可挂——它们的
+配对件不在 540 件目标集里，不是失败。
+
+**四个负结果，都实测过**：
+
+- `RealizeConnections(conns, {"SpotweldPoint_Type": X})` 对点焊**忽略** X：
+  传 `ZZZ_NONSENSE` 与 `RBE3-HEXA-RBE3` 得到完全相同的 209 个成功、2 152 RBE3、
+  329 CHEXA。真正生效的是 `connections.SetDefault(("SpotweldPoint_Type", X))`，
+  session 级、会粘住。这是本技能最容易踩空的一处。
+- `SOLID-NUGGET` 与 `RBE3-HEXA-RBE3` 在本版本是**同一套实现**，元素数逐位相同；
+  `NumberOfHexas` / `NumOfSupportLayers` / HAZ 分区在默认值下不改变任何结果。
+- `find_exactly=0` **不是**「不限」：225 个点，0 个挂上，每个组都空。
+- `Height=1.0` + `SpecifyHeight=true` 没救回被拒的 14 个点，拒绝是几何性的，不是
+  厚度退化。
+
+**导出仍会丢焊点材料**：`PSOLID 9/10/11` 指向 deck 里不存在的 `MAT1`（与实体焊缝
+同一个坑）。`patch_weld_materials()` 用模型里材料实体的真实 E/NU/RHO 补写，全量
+补了 29 个 MID（382–410）。另：`OutputNastran(path)` 只收文件名，传 `(deck, path)`
+会 `TypeError: argument 1 must be str, not int`。
+
+**分流与目录**：`spot_extract.py` 按「一个 CAD body 一个 PSHELL 组」扫库（`ANSAPART`
+会把整个 CATPart 收成一个，查 part 拿不到 body），6 943 个连接体分成点 5 792 / 条
+768（焊缝 268、胶粘 883）/ 未知 383。本次把 553 件按 钣金 389 / 紧固件 133 /
+其他非钣金 18 / 焊点 / 焊缝 / 胶粘 硬链接到不同目录，钣金网格沿用 11 月那批 381 个
+5 mm deck（Skin 失败的 11 件按约定不再上 casting）。
+
+**测试**：`skills/ansa-spot-weld/tests/` 三个离线套件 20 项（审计 5、deck 门禁 6、
+降级挂接 9），不启动 ANSA。CI 的离线 job 一并跑。
+
 ### 新增：`HANDOFF.md` 交接说明
 
 - 上下文变长后要换会话继续开发，散落在对话里的决定会丢。新增 `HANDOFF.md`：

@@ -31,6 +31,14 @@ python tests/manual/gui_regression.py gui
 python tests/manual/step_pipeline.py path/to/model.step
 ```
 
+The spot-weld skill ships its own offline suites (20 checks, no ANSA, no licence):
+
+```bash
+python skills/ansa-spot-weld/tests/test_spot_audit.py       # plate count per spot
+python skills/ansa-spot-weld/tests/test_spot_verify.py      # deck gates
+python skills/ansa-spot-weld/tests/test_spot_build_glue.py  # descending find_exactly, fake manager
+```
+
 The meshing skill ships its own offline suites (49 checks, no ANSA, no licence):
 
 ```bash
