@@ -60,8 +60,10 @@ jobs:
 
       - name: doctor reports "no ANSA" cleanly on a bare runner
         run: |
+          set +e
           python ansa_doctor.py --local-only --config /tmp/none.json --json > /tmp/doctor.json
           code=$?
+          set -e
           if [ "$code" -ne 2 ]; then
             echo "expected exit 2 (no ANSA), got $code"
             cat /tmp/doctor.json
