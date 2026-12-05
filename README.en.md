@@ -197,6 +197,7 @@ CI runs only the offline set (`.github/workflows/offline-tests.yml`) on Python
 | File | Content |
 |---|---|
 | [USAGE.md](USAGE.md) | install, MCP config, skill setup, troubleshooting |
+| [HANDOFF.md](HANDOFF.md) | current state, conventions, unverified items, roadmap (read this first when taking over) |
 | [CHANGELOG.md](CHANGELOG.md) | what changed and why, including negative results |
 | [tests/README.md](tests/README.md) | how the test layers work |
 | [skills/ansa-midsurface-mesh/SKILL.md](skills/ansa-midsurface-mesh/SKILL.md) | the meshing workflow in detail |

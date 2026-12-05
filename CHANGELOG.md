@@ -7,6 +7,12 @@ README / USAGE 不再各自写版本号，改动到这里就同步。
 
 ## 2026-12-05
 
+### 新增：`HANDOFF.md` 交接说明
+
+- 上下文变长后要换会话继续开发，散落在对话里的决定会丢。新增 `HANDOFF.md`：
+  先读哪三个文件、五分钟自检命令、目录职责、9 条硬约定、未验证项、待办、踩过的坑、新功能流程。
+- README / README.en 加指针；本地 `.workbuddy/memory/MEMORY.md` 另存一份压缩版（不入库）。
+
 ### 兼容 mcp 2.x，补 issue 模板
 
 - **mcp 2.x**：2.x 把 `FastMCP` 改名 `MCPServer`（路径 `mcp.server.mcpserver`），

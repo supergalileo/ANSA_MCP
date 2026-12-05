@@ -63,6 +63,8 @@
 | `skills/ansa-seam-weld/scripts/solid_rep.py` | 实体焊缝：`RBE3-HEXA-RBE3` 出 CHEXA 砖 + 两侧 RBE3，并补上导出缺失的 MAT1 |
 | `skills/ansa-seam-weld/scripts/shell_rep.py` | 四边形焊缝：`OVERLAP-SHELL` 出共节点 CQUAD4，统计重划与改属性副作用并列出失败焊缝 |
 
+接手这个仓库、或在新会话里继续开发，先读 [HANDOFF.md](HANDOFF.md)：当前状态、硬约定、未验证项、待办与踩过的坑。
+
 ## 工作原理
 
 ```
