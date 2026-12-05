@@ -34,10 +34,19 @@ jobs:
 
       - name: ledger, checks and baselines
         run: |
-          python tests/test_ledger.py
-          python tests/test_checks.py
-          python tests/test_baseline.py
-          python tests/test_doctor.py
+          for t in tests/test_ledger.py tests/test_checks.py tests/test_baseline.py tests/test_doctor.py; do
+            echo "::group::$t"
+            set +e
+            python "$t" 2>&1 | tee /tmp/step.txt
+            code=${PIPESTATUS[0]}
+            set -e
+            echo "::endgroup::"
+            if [ "$code" -ne 0 ]; then
+              msg=$(tail -6 /tmp/step.txt | tr '\n' ' ' | cut -c1-900)
+              echo "::error title=$t failed (exit $code)::$msg"
+              exit "$code"
+            fi
+          done
 
       - name: MCP stdio contract
         run: python tests/test_mcp.py
