@@ -3,11 +3,21 @@
 > 给下一个会话（人或 agent）的交接说明。目标：读这一份 + 三个文件，5 分钟内能改代码、能判断改动是否安全。
 > 最后更新：2026-12-05（以 `CHANGELOG.md` 顶部一节为准）
 
+## 0. 当前状态（30 秒版）
+
+| 项 | 值 |
+|---|---|
+| 最新提交 | `f3694d6`，已推送，CI 4 个 job 全绿 |
+| 技能 | 六个：中面网格 / 螺栓 / 焊缝 / **焊点 ACM** / **胶粘 ACM** / 衬套 |
+| 今天做完 | 焊点（层数由 ANSA 投影实测，2T/3T/4T/5T 分 part）与胶粘（胶厚按 shell gap，按胶型分 part，塌陷砖强制 0.3 mm 并汇报） |
+| 实测工作区 | `D:/workbuddySpace/hm/BIW_run_20261205/`（不入库，里面有分类目录、deck、两份成品模型和 README） |
+| 下一步 | 包边、胶接失效表示、benchmarks、版本矩阵 |
+
 ## 1. 先读三个文件
 
 | 顺序 | 文件 | 为什么 |
 |---|---|---|
-| 1 | `README.md` | 项目是什么、22 个工具、4 个 skill、已知限制 |
+| 1 | `README.md` | 项目是什么、22 个工具、6 个 skill、已知限制 |
 | 2 | `CHANGELOG.md` 顶部 3 节 | 最近改了什么、为什么，含负结果 |
 | 3 | `tests/README.md` | 哪些测试能随手跑、哪些要占 license |
 
@@ -26,6 +36,11 @@ python skills/ansa-midsurface-mesh/tests/test_nas_checks.py
 python skills/ansa-midsurface-mesh/tests/test_material_binding.py
 python skills/ansa-midsurface-mesh/tests/test_delivery_io.py
 python skills/ansa-midsurface-mesh/tests/test_process_part_glue.py
+python skills/ansa-spot-weld/tests/test_spot_audit.py
+python skills/ansa-spot-weld/tests/test_spot_verify.py
+python skills/ansa-spot-weld/tests/test_spot_build_glue.py       # 21
+python skills/ansa-adhesive-connection/tests/test_adh_audit.py    # 13
+python skills/ansa-adhesive-connection/tests/test_adh_verify.py   # 5
 ```
 
 全部应为 0 退出。CI（`.github/workflows/offline-tests.yml`）跑同一组，矩阵是
@@ -41,7 +56,7 @@ ansa_iap.py            IAP 协议层（官方参考实现有 3 个 bug，这里�
 ansa_ledger.py         operation_id 幂等台账（success/pending/unknown/partial/failed）
 ansa_checks.py         快照 / 差异 / 结构自检的注入脚本
 ansa_doctor.py         安装诊断：找 ANSA、校验 mcp.json、打印可粘贴片段
-skills/                六个技能；ansa-midsurface-mesh 是最大的一块
+skills/                六个技能；ansa-midsurface-mesh 最大，焊点/胶粘是 2026-12-05 新增
   └─ scripts/nas_checks.py       导出后自证（读 .nas 回来判门禁）
   └─ scripts/material_binding.py  项目材料写入 MAT1 并回读
   └─ scripts/delivery_io.py       staging → 原子发布；失败件进 _failed/
@@ -71,9 +86,13 @@ tools/                 build_api_index.py（API 索引）、switch_ansa.py（切
 | ANSA 23.x | 声明支持，仅在 24.1.2 上实测 |
 | 焊点 ACM 的层数与元素数 | 24.1.2 上实测（2T 1 砖 / 3T 2 砖 / 4T 3 砖）；23.x 未跑 |
 | 焊点 5T | 全量里只有 9 个，样本外推，未单独验 |
+| 胶接只接两块板 | 是 ANSA 的限制（第三串连通性被静默丢弃），不是我们的取舍；3 层以上要按对建，未实现 |
+| 胶厚的 0.3 mm 强制 | 只在 24.1.2 上跑过；`SpecifyGap` 是 session 级默认值，同会话第二次设会覆盖 |
+| 胶型三分 | 是**按几何实测**分的（FOAM / 窄长条 / 胶块），库里没有类型标注；玻璃胶无法识别 |
 
 ## 6. 待办（按优先级）
 
+0. **胶接的失效表示**：现在只有 ACM 刚度砖；要做胶层失效得换 COHESIVE / CELAS，接口同源未验证。
 1. **`benchmarks/`**：把 540 件数据变成可复现的 20 件子集（合成或脱敏几何 + 期望产出 + 一键脚本）。卡在「哪些模型能脱敏出仓库」。
 2. **版本矩阵**：23.0.0 / 24.1.2 / 25.x 各跑一次 smoke（ping + `ansa_status` + 小网格），做成表格而不是口头声明。
 3. **包边**：`Hemming_Type`，接口与缝焊同源但未验证。
@@ -91,8 +110,18 @@ tools/                 build_api_index.py（API 索引）、switch_ansa.py（切
 - **`ansa_shutdown` 之后本会话的 `mcp__ansa` 工具会消失**：服务端进程随 ANSA 一起退出，
   工具表被剪掉，重连也拉不回来。要么重开会话，要么用 `ansa64.bat -nogui -nolauncher -exec`
   直接跑脚本（`--script` + `PARAMS` 注入，路径必须是纯 ASCII，中文目录会被转成 GBK 乱码）。
-- **点焊的 FE 名在 `RealizeConnections` 里被忽略**：必须用
-  `connections.SetDefault(("SpotweldPoint_Type", X))`，否则换名字等于没换。
+- **连接的 FE 名在 `RealizeConnections` 里被忽略**：点焊、胶面都一样（传 `ZZZ_NONSENSE`
+  结果相同）。必须用 `connections.SetDefault((<Type>, X))`，否则换名字等于没换。
+- **胶面表示名是下划线**：`AdhesiveFace_RBE3_HEXA_RBE3`；点焊是连字符 `RBE3-HEXA-RBE3`。
+  抄错就静默用默认实现。
+- **每个焊点/胶点自带一个 `CNCTN_PSW` 容器 part，part id == connection id**。这个类型
+  `CollectEntities(deck, None, "CNCTN_PSW")` 返回 0、`GetEntity` 返回 None，只能靠
+  `GetEntityPart(元素)` 反查。按层数/胶型分 part 就是靠这个映射。
+- **`SetEntityCardValues(实体, {"PID": id})` 返回 0 是成功**，不是失败；必须回读 `PID` 确认。
+- **`CreateEntity(deck,"MAT1")` 能建能读写，但没有属性引用它就不会被导出**；
+  模型侧修好不等于 deck 对了，导出后还要补 MAT1。
+- **胶带不是管**：`CreateCurvesAtTubesCenterLine` 对开口胶带返回空 dict，
+  `CurvesFromEntities` 给的是逐面碎片（526 mm 胶带最长曲线 194 mm），拼中线必错。
 
 ## 8. 一个新功能的推荐流程
 
