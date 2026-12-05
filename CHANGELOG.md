@@ -54,6 +54,24 @@ RBE3 43 304、自由节点 0、`PSOLID`→`MAT1` 全闭环。1 068 个点没有�
 **测试**：`skills/ansa-spot-weld/tests/` 三个离线套件 20 项（审计 5、deck 门禁 6、
 降级挂接 9），不启动 ANSA。CI 的离线 job 一并跑。
 
+### 修改：焊点六面体属性统一指到 steel
+
+焊点 `CHEXA` 的 `PSOLID` 之前靠 ANSA 在 realize 时自建材料，导出又把材料丢掉（`PSOLID`
+指向不存在的 MID）；补写时取的是模型里碰巧存在的材料值。现在：
+
+- `weld_material` 参数（默认 `{"name":"steel","E":210000,"NU":0.3,"RHO":7.85e-9}`）；
+  realize 后把本次新建的每个焊点 `PSOLID` 指到名为 `steel` 的 MAT1（没有就建一个），
+  `_assign_material()` 依次试 `MID` / `Material` / `MAT` 并回读确认；
+- 导出后 `patch_weld_materials()` 用**钢的数值**补写缺失的 MAT1，不再沿用模型值，
+  已存在的 MID 一个字节都不动；数值按 Nastran 8 列紧凑写法（`7.85-9`），与 ANSA 自身一致。
+
+实测（全量）：`PSOLID 440 -> MID 383 -> MAT1 383 = 210000 / 0.3 / 7.85-9`，
+门禁 `psolid_material_closure` 通过。另一个负结果：`CreateEntity(deck,"MAT1")` 能建、
+能读写，但**只要没有属性引用它就不会被导出**（探针：建出 id 3，deck 仍只有 MAT1 1..2），
+所以模型侧修好不等于 deck 就对了，两处都要做。
+
+测试 16 项（新增钢材料 4 项）。
+
 ### 修改：焊点默认直径 8 mm -> 6 mm
 
 CAD 连接库里每颗焊点是 8×8×8 mm 的**建模块**，不是设计熔核直径。原来直接把几何尺寸写到

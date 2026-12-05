@@ -124,6 +124,18 @@ Final coverage: 223 / 223, `by_rep` = 209 ACM + 14 RBE2, free grids **0**.
 seam solid representation has. Values were taken from the model's own material
 entities, not assumed steel.
 
+The weld material must be **steel**, not "whatever the model happened to hold".
+Two things are needed, and neither alone is enough:
+
+| step | what it does | what it does not do |
+|---|---|---|
+| `CreateEntity(deck, "MAT1")` + set `Name=steel`, `E/NU/RHO` | fixes the `.ansa` session; `{"MID": id}` on the weld `PSOLID` is accepted and reads back | the material is **not exported** — probe: id 3 created, deck still wrote only `MAT1 1..2` |
+| post-export patch | writes `MAT1` for every dangling `PSOLID` MID | does not exist in the session |
+
+Values: `E 210000`, `NU 0.3`, `RHO 7.85e-9`, emitted in Nastran 8-column compact
+form (`7.85-9`), matching what ANSA itself writes. `G` is left blank so `NU`
+governs.
+
 `OutputNastran(path)` takes the **filename only**; passing `(deck, path)` raises
 `TypeError: argument 1 must be str, not int`.
 

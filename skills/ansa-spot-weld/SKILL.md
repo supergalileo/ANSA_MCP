@@ -20,8 +20,10 @@ one RBE3 spider per plate, and an exact part count per spot.
 - **one `CHEXA` per plate gap**: a 2T weld has 1 brick, a 3T has 2, a 4T has 3
 - **an RBE3 spider on every plate**, so the brick is tied to the plate mesh
   rather than floating
-- **`PSOLID` material present in the exported deck** — ANSA creates the weld
-  material while realising and then leaves it out of the export
+- **`PSOLID` material present in the exported deck and it is steel** — ANSA
+  creates the weld material while realising and then leaves it out of the export;
+  a material created through the API is dropped the same way, so the deck is
+  patched after export
 - **no grid used by nothing** — a floating node is a singular DOF
 - **every spot accounted for**: either ACM, or a named RBE2 fallback, or listed
   as unattachable with the count it actually got
@@ -180,6 +182,7 @@ Blocking gates: `PSOLID` → `MAT1` closure, at least one solid element, every
 | `diameters.default` | **6.0** | nugget diameter written on every spot (`D`) |
 | `use_measured_diameter` | False | True = take the CAD body size (8 mm block) instead |
 | `settings` | `{}` | extra `connections.SetDefault` pairs |
+| `weld_material` | `{"name": "steel", "E": 210000, "NU": 0.3, "RHO": 7.85e-9}` | material put on every weld `PSOLID`; the card is created in the model **and** patched into the deck |
 | `export_nas` / `save_ansa` | — | outputs |
 
 ## Rules that make or break the weld
@@ -208,7 +211,9 @@ Blocking gates: `PSOLID` → `MAT1` closure, at least one solid element, every
 | the FE name in `RealizeConnections(conns, {"SpotweldPoint_Type": X})` is **ignored** for spot welds | `"ZZZ_NONSENSE"` returned the same 209 realised, same 2 152 RBE3 and 329 CHEXA as `"RBE3-HEXA-RBE3"`. The working switch is `connections.SetDefault(("SpotweldPoint_Type", rep))`, session-global and sticky. |
 | `find_exactly=0` is not "any number" | every connection stays empty; the descending sweep is the only way to read a count. |
 | `SOLID-NUGGET` and `RBE3-HEXA-RBE3` are the same thing here | identical element counts on the same spots. The `SOLID-NUGGET` knobs (`NumberOfHexas`, HAZ, `NumOfSupportLayers`) changed nothing at default; the brick count followed the plate gaps, not the knob. |
-| the weld material is created but not exported | `PSOLID 9/10/11` against `MAT1 1..8` on the sample — a dangling MID the solver will not forgive. `patch_weld_materials()` appends it from the model's own material values. |
+| the weld material is created but not exported | `PSOLID 9/10/11` against `MAT1 1..8` on the sample — a dangling MID the solver will not forgive. `patch_weld_materials()` appends it as **steel** (E 210000, ν 0.3, ρ 7.85e-9), not as whatever the model held. |
+| `CreateEntity(deck, "MAT1")` works, exporting it does not | probe: id 3 created, values read back correctly, exported deck still carried only `MAT1 1..2`. Only a deck-level patch survives. |
+| the material field label is release-dependent | `{"MID": id}` was accepted and read back on 24.1.2; `_assign_material()` tries `MID` / `Material` / `MAT` and verifies the read-back instead of trusting the call. |
 | `Height` / `SpecifyHeight` did not rescue a refusal | setting `Height=1.0` + `SpecifyHeight=true` left the same 209 of 223. The 14 refusals are geometric, not thickness-degenerate; RBE2 fallback covers them. |
 | `CollectEntities(deck, part, "PSHELL")` answers 0 for imported decks | the property hangs off the shells; read the PID of one shell per part to build the pid→part map. |
 | a ball radius is not a layer count | 11 spots read 4 plates at r = 6 mm while ANSA found 3. Report both numbers rather than silently picking one. |
@@ -241,7 +246,7 @@ call and also runs ANSA's own connection check (codes `E3881` total thickness,
 | part count | `ansa_by_layer` sums to `connections_kept` |
 | bricks | `CHEXA` ≈ Σ(gaps) = 1 per 2T, 2 per 3T, 3 per 4T |
 | spiders | `RBE3` non-zero; free grids **0** |
-| material | every `PSOLID` MID has a `MAT1` |
+| material | every `PSOLID` MID has a `MAT1`, and the weld one is steel (`report["materials"]` names the spec) |
 | coverage | `with_fe_rep + without_fe_rep = connections_kept`, and `without` = 0 after the fallback |
 | reporting split | `by_rep` names how many welds are ACM and how many are RBE2 |
 

@@ -241,5 +241,115 @@ class TestParamsGuard(unittest.TestCase):
         self.assertIsNone(ns["RESULT"])
 
 
+class MatEntity:
+    def __init__(self, eid, name=""):
+        self._id = eid
+        self._name = name
+        self.values = {}
+
+
+class FakeMatBase:
+    """Just enough of `base` to create/assign a material and patch a deck."""
+
+    def __init__(self, existing=()):
+        self.mats = [MatEntity(i, n) for i, n in existing]
+        self.solids = []
+        self.next_id = 900
+
+    def CollectEntities(self, deck, parent, kind):
+        if kind == "__MATERIALS__":
+            return list(self.mats)
+        if kind == "PSOLID":
+            return list(self.solids)
+        return []
+
+    def CreateEntity(self, deck, kind):
+        if kind != "MAT1":
+            return None
+        m = MatEntity(self.next_id)
+        self.next_id += 1
+        self.mats.append(m)
+        return m
+
+    def SetEntityCardValues(self, deck, ent, values):
+        if "Name" in values:
+            ent._name = values["Name"]
+        for k, v in values.items():
+            if k != "Name":
+                ent.values[k] = v
+        return True
+
+    def GetEntityCardValues(self, deck, ent, labels):
+        out = {}
+        for k in labels:
+            if k == "Name":
+                out[k] = ent._name
+            elif k in ent.values:
+                out[k] = ent.values[k]
+        return out
+
+
+class SolidProp:
+    def __init__(self, eid):
+        self._id = eid
+        self.values = {}
+
+
+class TestWeldMaterial(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.base = FakeMatBase(existing=[(1, "Default MAT1 Material")])
+        conn = FakeConnections({})
+        self.ns = load(conn, params={"nas_dir": "x", "spots_json": "y",
+                                     "probe_xml": "z"}, autorun=False)
+        self.ns["base"] = self.base
+
+    def tearDown(self):
+        import shutil
+        shutil.rmtree(self.dir)
+
+    def test_steel_material_is_created_and_wired(self):
+        prop = SolidProp(440)
+        self.base.solids = [prop]
+        r = self.ns["apply_weld_material"](self.ns["STEEL"], before_ids={439})
+        self.assertEqual(r["weld_psolid"], 1)
+        self.assertTrue(r["created"])
+        self.assertEqual(prop.values["MID"], r["material_id"])
+        self.assertEqual(r["values"]["E"], 210000.0)
+
+    def test_existing_steel_is_reused(self):
+        self.base.mats.append(MatEntity(77, "steel"))
+        self.base.solids = [SolidProp(500)]
+        r = self.ns["apply_weld_material"](self.ns["STEEL"], before_ids=set())
+        self.assertFalse(r["created"])
+        self.assertEqual(r["material_id"], 77)
+
+    def test_deck_patch_writes_steel_not_model_values(self):
+        deck = os.path.join(self.dir, "d.nas")
+        with open(deck, "w", encoding="utf-8") as fh:
+            fh.write("MAT1           1 500000.             0.49  2.7-9\n")
+            fh.write("PSOLID       440     383                                SMECH\n")
+            fh.write("ENDDATA\n")
+        out = self.ns["patch_weld_materials"](deck, self.ns["STEEL"])
+        self.assertEqual(out["appended"][0]["mid"], 383)
+        with open(deck, encoding="utf-8") as fh:
+            text = fh.read()
+        line = [l for l in text.splitlines() if l.startswith("MAT1") and l[8:16].strip() == "383"][0]
+        self.assertIn("210000", line)
+        self.assertIn("7.85-9", line)
+        self.assertLessEqual(len(line), 48)
+
+    def test_existing_mid_is_never_rewritten(self):
+        deck = os.path.join(self.dir, "d2.nas")
+        with open(deck, "w", encoding="utf-8") as fh:
+            fh.write("MAT1           1 500000.             0.49  2.7-9\n")
+            fh.write("PSOLID       440       1                                SMECH\n")
+            fh.write("ENDDATA\n")
+        out = self.ns["patch_weld_materials"](deck, self.ns["STEEL"])
+        self.assertEqual(out["appended"], [])
+        with open(deck, encoding="utf-8") as fh:
+            self.assertIn("500000", fh.read())
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -12,6 +12,7 @@
         "n_max":      5,                              # highest layer count tried
         "limit":      0,
         "settings":   {},                             # extra pattern defaults
+        "weld_material": {"name": "steel", "E": 210000.0, "NU": 0.3, "RHO": 7.85e-9},
         "export_nas": r"D:/case/spot_welded.nas",
         "out_json":   r"D:/case/_spot_build.json",
     }
@@ -66,6 +67,8 @@ DECK = getattr(constants, "NASTRAN", 1)
 
 _SPOT_FIELDS = ("D", "Diameter")
 DEFAULT_DIAMETER = 6.0     # design nugget diameter, mm - NOT the CAD block size
+STEEL = {"name": "steel", "E": 210000.0, "NU": 0.3, "RHO": 7.85e-9}
+_MAT_LABELS = ("MID", "Material", "MAT")
 _ATTACH = dict(between_parts=False, clear_connectivity=True, output_mode="pid",
                search_faces=True, search_shells=True,
                search_solids=False, search_tubes=False)
@@ -246,22 +249,34 @@ def measure_and_attach(pairs, params):
     return done, pending, log
 
 
+def _num(v):
+    """Nastran 8-column number: no `e`, exponent written as `7.85-9` like ANSA."""
+    s = "%.6g" % float(v)
+    s = s.replace("e-0", "-").replace("e+0", "+").replace("e-", "-").replace("e+", "+")
+    if "e" in s:                       # last resort, keep it parseable
+        s = s.replace("e", "")
+    return s[:8]
+
+
 def _mat_line(mid, e_mod, nu, rho):
-    """One MAT1 line in 8-column fixed format; long values fall back to free field."""
-    def f(v):
-        s = "%.6g" % v
-        return s if len(s) <= 8 else s
-    line = "MAT1    %-8s%-8s        %-8s%-8s" % (mid, f(e_mod), f(nu), f(rho))
+    """One MAT1 line in 8-column fixed format (G left blank: NU governs)."""
+    line = "MAT1    " + _num(mid).ljust(8) + _num(e_mod).ljust(8) + " " * 8 \
+        + _num(nu).ljust(8) + _num(rho).ljust(8)
     return line.rstrip() + "\n"
 
 
-def patch_weld_materials(nas_path):
+def patch_weld_materials(nas_path, spec=None):
     """Append a MAT1 for every MID a PSOLID points at but the deck never wrote.
 
     ANSA creates the weld material while realising and leaves it out of the
     export, so `PSOLID` dangles at a MID that is not in the file - verified on
-    the reference sample: PSOLID 9/10/11 against MAT1 1..8. Values are read from
-    the model's own material entity, not assumed to be steel.
+    the reference sample: PSOLID 9/10/11 against MAT1 1..8. Creating the MAT1
+    through the API does not help either: an unreferenced material is dropped the
+    same way (probe: CreateEntity gave id 3, export wrote only MAT1 1 and 2).
+
+    So the deck is patched here, and the value is the weld material spec - steel
+    by default - not whatever the model happened to hold. A MID that already has
+    a MAT1 in the deck is never touched.
     """
     with open(nas_path, encoding="utf-8", errors="ignore") as fh:
         lines = fh.readlines()
@@ -282,25 +297,17 @@ def patch_weld_materials(nas_path):
     if not missing:
         return {"appended": [], "mids": sorted(mat_ids)}
 
-    mats = {}
-    for m in base.CollectEntities(DECK, None, "__MATERIALS__"):
-        try:
-            v = base.GetEntityCardValues(DECK, m, ["E", "NU", "RHO"]) or {}
-        except Exception:  # noqa: BLE001
-            v = {}
-        def num(key, default):
-            try:
-                return float(v.get(key))
-            except (TypeError, ValueError):
-                return default
-        mats[m._id] = (num("E", 210000.0), num("NU", 0.3), num("RHO", 7.85e-9))
+    spec = dict(STEEL, **(spec or {}))
+    e = float(spec.get("E", 210000.0))
+    nu = float(spec.get("NU", 0.3))
+    rho = float(spec.get("RHO", 7.85e-9))
+    name = spec.get("name", "steel")
 
     new, described = [], []
     for mid in missing:
-        e, nu, rho = mats.get(mid, (210000.0, 0.3, 7.85e-9))
         new.append(_mat_line(mid, e, nu, rho))
         described.append({"mid": mid, "E": e, "NU": nu, "RHO": rho,
-                          "source": "model" if mid in mats else "default steel"})
+                          "material": name})
     out, done = [], False
     for ln in lines:
         if not done and ln[:8].strip().upper().startswith("ENDDATA"):
@@ -313,6 +320,78 @@ def patch_weld_materials(nas_path):
         fh.writelines(out)
     print("materials appended for MID %s" % missing)
     return {"appended": described, "mids": sorted(mat_ids | set(missing))}
+
+
+def _read_mat(mat):
+    try:
+        v = base.GetEntityCardValues(DECK, mat, ["Name", "E", "NU", "RHO"]) or {}
+    except Exception:  # noqa: BLE001
+        return {}
+    return v
+
+
+def ensure_material(spec):
+    """Find or create a MAT1 with this name and these values.
+
+    `base.CreateEntity(deck, "MAT1")` does work (unlike CBAR/PBARL), and the
+    values read back correctly - but **the material is not exported** unless a
+    property points at it, and even then ANSA has been seen to leave it out. The
+    exported deck is patched separately; this only fixes the model so the saved
+    `.ansa` is self-consistent.
+    """
+    want = (spec.get("name") or "steel")
+    for m in base.CollectEntities(DECK, None, "__MATERIALS__"):
+        if (m._name or "").strip().lower() == want.lower():
+            return m, False
+    mat = None
+    try:
+        mat = base.CreateEntity(DECK, "MAT1")
+    except Exception as exc:  # noqa: BLE001
+        print("  ! CreateEntity MAT1 failed: %s" % exc)
+    if mat is None:
+        return None, False
+    try:
+        base.SetEntityCardValues(DECK, mat, {"Name": want, "E": float(spec["E"]),
+                                            "NU": float(spec["NU"]),
+                                            "RHO": float(spec["RHO"])})
+    except Exception as exc:  # noqa: BLE001
+        print("  ! set material values failed: %s" % exc)
+    return mat, True
+
+
+def _assign_material(prop, mat_id):
+    """Point a PSOLID at a material; the field label differs between releases."""
+    for label in _MAT_LABELS:
+        try:
+            base.SetEntityCardValues(DECK, prop, {label: mat_id})
+            back = base.GetEntityCardValues(DECK, prop, [label]) or {}
+            got = back.get(label)
+            got = got._id if hasattr(got, "_id") else got
+            if got is not None and int(got) == int(mat_id):
+                return label
+        except Exception:  # noqa: BLE001
+            continue
+    return ""
+
+
+def apply_weld_material(spec, before_ids):
+    """Point every PSOLID created by the weld pass at the steel material."""
+    solids = base.CollectEntities(DECK, None, "PSOLID")
+    new = [p for p in solids if p._id not in before_ids]
+    if not new:
+        return {"weld_psolid": 0, "material": None}
+    mat, created = ensure_material(spec)
+    if mat is None:
+        return {"weld_psolid": len(new), "material": None,
+                "error": "could not create MAT1"}
+    label = ""
+    for p in new:
+        label = _assign_material(p, mat._id) or label
+    print("weld material: %s (id %s%s) on %d PSOLID via %r"
+          % (spec.get("name"), mat._id, ", created" if created else "", len(new), label))
+    return {"weld_psolid": len(new), "material_id": mat._id,
+            "material_name": spec.get("name"), "created": created,
+            "field": label, "values": _read_mat(mat)}
 
 
 def count_type(t):
@@ -342,7 +421,7 @@ def free_grids():
     return len(ids), len(ids - used)
 
 
-def realize(pairs, rep, settings, fallback_rep=""):
+def realize(pairs, rep, settings, fallback_rep="", settings_material=None):
     """One ACM pass, then a fallback pass for the welds the pattern refused.
 
     The FE name passed to `RealizeConnections` is **ignored for spot welds** on
@@ -364,12 +443,15 @@ def realize(pairs, rep, settings, fallback_rep=""):
         print("  ! SetDefault SpotweldPoint_Type=%s failed: %s" % (rep, exc))
     conns = [c for _, c in pairs]
     before = {t: count_type(t) for t in ("RBE2", "RBE3", "SOLID", "SHELL")}
+    psolid_before = {p._id for p in base.CollectEntities(DECK, None, "PSOLID")}
     n = connections.RealizeConnections(conns, {"SpotweldPoint_Type": rep})
     after = {t: count_type(t) for t in ("RBE2", "RBE3", "SOLID", "SHELL")}
     delta = {t: after[t] - before[t] for t in before}
     print("realized %s/%s with %s  delta %s" % (n, len(pairs), rep, delta))
     report = {"realized": n, "attempted": len(pairs), "rep": rep,
               "delta": delta, "before": before, "after": after}
+    if settings_material:
+        report["weld_material"] = apply_weld_material(settings_material, psolid_before)
 
     without = []
     for s, c in pairs:
@@ -451,9 +533,11 @@ def run(params):
     report["failed"] = [dict(s, error="no exact layer count found") for s, _ in leftovers][:300] + fails[:100]
 
     if params.get("realize", True):
+        weld_mat = dict(STEEL, **(params.get("weld_material") or {}))
         report["realize"] = realize(kept, params.get("rep", "RBE3-HEXA-RBE3"),
                                     params.get("settings") or {},
-                                    params.get("fallback_rep", "RBE2"))
+                                    params.get("fallback_rep", "RBE2"),
+                                    weld_mat)
         grids, free = free_grids()
         report["GRID"] = grids
         report["GRID_free"] = free
@@ -483,7 +567,8 @@ def run(params):
             report["export_nas"] = out
             report["export_bytes"] = os.path.getsize(out) if os.path.isfile(out) else 0
             if params.get("patch_materials", True):
-                report["materials"] = patch_weld_materials(out)
+                report["materials"] = patch_weld_materials(out, weld_mat)
+                print("deck materials: %s" % report["materials"]["appended"])
         if params.get("save_ansa"):
             base.SaveAs(params["save_ansa"])
             report["save_ansa"] = params["save_ansa"]
