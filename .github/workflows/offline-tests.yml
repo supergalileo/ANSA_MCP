@@ -63,7 +63,16 @@ jobs:
           done
 
       - name: MCP stdio contract
-        run: python tests/test_mcp.py
+        run: |
+          set +e
+          python tests/test_mcp.py 2>&1 | tee /tmp/mcp.txt
+          code=${PIPESTATUS[0]}
+          set -e
+          if [ "$code" -ne 0 ]; then
+            msg=$(tail -12 /tmp/mcp.txt | tr '\n' ' ' | cut -c1-900)
+            echo "::error title=tests/test_mcp.py failed::$msg"
+            exit "$code"
+          fi
 
       - name: ANSA skill suites (no ANSA, no licence)
         run: |

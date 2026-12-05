@@ -22,13 +22,20 @@ SERVER = os.path.join(ROOT, "ansa_mcp_server.py")
 PYTHON = sys.executable
 
 
+def field(obj, camel, snake, default=None):
+    """mcp 1.x exposes `serverInfo`, 2.x exposes `server_info`."""
+    return getattr(obj, camel, getattr(obj, snake, default))
+
+
 async def main() -> int:
     params = StdioServerParameters(command=PYTHON, args=[SERVER],
                                    env={**os.environ})
     async with stdio_client(params) as (read, write):
         async with ClientSession(read, write) as session:
             init = await session.initialize()
-            print(f"server: {init.serverInfo.name} {init.serverInfo.version}")
+            server_info = field(init, "serverInfo", "server_info", init)
+            print(f"server: {field(server_info, 'name', 'name', '?')} "
+                  f"{field(server_info, 'version', 'version', '?')}")
             print(f"instructions given: {bool(init.instructions)}")
 
             tools = await session.list_tools()
