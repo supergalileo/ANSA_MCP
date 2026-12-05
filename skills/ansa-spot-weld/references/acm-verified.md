@@ -23,6 +23,23 @@ Chinese "小球" describes how it looks on screen, not the body type.
 15 mm apart, so a 3T weld is one cube. `SPOTWELD_2T/3T/4T` naming exists in other
 projects' data, not in this library.
 
+## Nugget diameter: geometry says 8, the weld is 6
+
+The library body measures 8×8×8 mm; that is the modelling envelope. Writing that
+straight onto the card (`D = 8`) makes every weld 33 % wider than a 6 mm design
+nugget, which changes the RBE3 zone and the brick footprint. Default is 6 mm,
+overridable per run, and the value used is recorded per spot.
+
+Measured on the 8-part sample, same spots, only `D` changed:
+
+| `D` | ACM realised | RBE3 | CHEXA | RBE2 fallback |
+|---|---|---|---|---|
+| 8 mm | 209 / 223 | 2 152 | 329 | 14 |
+| **6 mm** | **215 / 223** | 2 220 | 340 | 8 |
+
+A smaller nugget fits more joints: 6 more welds built as ACM and 6 fewer needed
+the fallback.
+
 ## Ball radius vs real plate count
 
 `spot_audit.py` counts plates with a node inside a ball. On the same 381 decks:

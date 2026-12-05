@@ -5,7 +5,8 @@
         "spots_json": r"D:/case/_spot_audit.json",    # from spot_audit.py
         "parts":      ["A0072600687", "A0072600700"], # optional subset
         "rep":        "RBE3-HEXA-RBE3",               # or "SOLID-NUGGET", "RBE2"
-        "diameters":  {"default": 8.0},
+        "diameters":  {"default": 6.0},               # nugget diameter on the card
+        "use_measured_diameter": False,               # True = take the CAD body size
         "distance":   5.0,                            # attach search distance, mm
         "retry_distance": 8.0,                        # second chance, see below
         "n_max":      5,                              # highest layer count tried
@@ -64,6 +65,7 @@ except NameError:  # `-exec load_script` injects nothing
 DECK = getattr(constants, "NASTRAN", 1)
 
 _SPOT_FIELDS = ("D", "Diameter")
+DEFAULT_DIAMETER = 6.0     # design nugget diameter, mm - NOT the CAD block size
 _ATTACH = dict(between_parts=False, clear_connectivity=True, output_mode="pid",
                search_faces=True, search_shells=True,
                search_solids=False, search_tubes=False)
@@ -139,14 +141,25 @@ def load_spots(params):
     return out, skipped
 
 
-def make_points(spots, default_dia):
+def make_points(spots, default_dia, use_measured=False):
+    """One connection per spot, diameter on the card.
+
+    The CAD body size is **not** the design nugget diameter: the library stores
+    8x8x8 mm blocks, which is the modelling envelope, not the weld the engineer
+    specified. So `default_dia` wins unless `use_measured` is turned on, and the
+    value actually written is recorded per spot for the report.
+    """
     conns, fails = [], []
     for s in spots:
         c = connections.CreateConnectionPoint("SpotweldPoint_Type", s["center"], 0, [])
         if c is None:
             fails.append(dict(s, error="CreateConnectionPoint -> None"))
             continue
-        dia = s.get("dia") or default_dia
+        dia = default_dia
+        if use_measured and s.get("dia"):
+            dia = float(s["dia"])
+        s["dia_used"] = float(dia)
+        s["dia_source"] = "cad" if (use_measured and s.get("dia")) else "default"
         for f in _SPOT_FIELDS:
             try:
                 base.SetEntityCardValues(DECK, c, {f: float(dia)})
@@ -406,8 +419,16 @@ def run(params):
     print("spots in scope: %d (audit %s), skipped no plate: %d"
           % (len(spots), report["audit_by_layer"], skipped))
 
-    default_dia = float((params.get("diameters") or {}).get("default", 8.0))
-    pairs, fails = make_points(spots, default_dia)
+    default_dia = float((params.get("diameters") or {}).get("default", DEFAULT_DIAMETER))
+    pairs, fails = make_points(spots, default_dia,
+                               bool(params.get("use_measured_diameter", False)))
+    dia_hist = {}
+    for s, _ in pairs:
+        k = "%.1f" % s["dia_used"]
+        dia_hist[k] = dia_hist.get(k, 0) + 1
+    report["diameter"] = dia_hist
+    report["diameter_source"] = "default" if not params.get("use_measured_diameter") else "cad"
+    print("diameter on card: %s (source %s)" % (dia_hist, report["diameter_source"]))
 
     kept, leftovers, log = measure_and_attach(pairs, params)
     report["attach_log"] = log

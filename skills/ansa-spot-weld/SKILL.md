@@ -13,7 +13,8 @@ one RBE3 spider per plate, and an exact part count per spot.
 ## What the result must contain
 
 - **one `SpotweldPoint_Type` connection per nugget**, at the nugget centre, with
-  the nugget diameter on the card (`D`)
+  the nugget diameter on the card (`D`) — **6 mm by default**, because the CAD
+  body is an 8×8×8 mm modelling block, not the weld the engineer specified
 - **exactly as many parts named as the weld really crosses** — 2 for a 2T, 3 for
   a 3T, 4 for a 4T. Not "at least two"
 - **one `CHEXA` per plate gap**: a 2T weld has 1 brick, a 3T has 2, a 4T has 3
@@ -176,7 +177,8 @@ Blocking gates: `PSOLID` → `MAT1` closure, at least one solid element, every
 | `distance` | 5.0 | attach search distance, mm |
 | `retry_distance` | 8.0 | second chance for `ansa_n < audit_n` suspects; 0 disables |
 | `n_max` | 5 | highest layer count tried in the descending sweep |
-| `diameters.default` | 8.0 | nugget diameter when the body has none |
+| `diameters.default` | **6.0** | nugget diameter written on every spot (`D`) |
+| `use_measured_diameter` | False | True = take the CAD body size (8 mm block) instead |
 | `settings` | `{}` | extra `connections.SetDefault` pairs |
 | `export_nas` / `save_ansa` | — | outputs |
 
@@ -212,6 +214,7 @@ Blocking gates: `PSOLID` → `MAT1` closure, at least one solid element, every
 | a ball radius is not a layer count | 11 spots read 4 plates at r = 6 mm while ANSA found 3. Report both numbers rather than silently picking one. |
 | assembling N decks can leave one extra `ANSAPART` | 8 decks produced 9 parts (one empty import container). Count parts from the decks, not from the part list. |
 | the ACA pattern re-meshes locally | the RBE2 fallback grew the sample by 15 shells; ACM alone grew it by 0. Not a defect, but say which pass did it. |
+| the CAD block size is not the nugget diameter | the library stores 8×8×8 mm bodies; writing `D = 8` because "that is what the geometry says" builds a 33 % wider weld than the design. Default is 6 mm and `D` is recorded per spot. |
 | a reference library is bigger than the model | 526 of 5 802 spots had no plate within 6 mm at all; their partners are simply not in the 540-part set. They are not failures of the weld. |
 
 ## Failure taxonomy

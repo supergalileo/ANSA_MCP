@@ -196,6 +196,35 @@ class TestDescendingAttach(unittest.TestCase):
         self.assertEqual(len(left), 1)
 
 
+class TestDiameter(unittest.TestCase):
+    def setUp(self):
+        self.base = FakeBase()
+        conn = FakeConnections({})
+        self.ns = load(conn, params={"nas_dir": "x", "spots_json": "y",
+                                     "probe_xml": "z"}, autorun=False)
+        self.ns["base"] = self.base
+
+    def spots(self):
+        return [{"id": 1, "center": [0, 0, 0], "dia": 8.0, "audit_n": 2},
+                {"id": 2, "center": [1, 0, 0], "dia": 6.0, "audit_n": 3},
+                {"id": 3, "center": [2, 0, 0], "dia": None, "audit_n": 2}]
+
+    def test_default_wins_over_the_cad_block_size(self):
+        # the library stores 8 mm blocks; the design nugget is what we say it is
+        pairs, _ = self.ns["make_points"](self.spots(), 6.0)
+        self.assertEqual([s["dia_used"] for s, _ in pairs], [6.0, 6.0, 6.0])
+        self.assertEqual(pairs[0][0]["dia_source"], "default")
+
+    def test_measured_option_takes_the_cad_size(self):
+        pairs, _ = self.ns["make_points"](self.spots(), 6.0, use_measured=True)
+        self.assertEqual([s["dia_used"] for s, _ in pairs], [8.0, 6.0, 6.0])
+        self.assertEqual(pairs[0][0]["dia_source"], "cad")
+
+    def test_card_receives_the_diameter(self):
+        pairs, _ = self.ns["make_points"](self.spots(), 6.0)
+        self.assertEqual(self.base.cards[pairs[0][1]._id], {"D": 6.0})
+
+
 class TestParamsGuard(unittest.TestCase):
     def test_empty_params_refuses_with_precondition(self):
         with self.assertRaises(RuntimeError) as ctx:
