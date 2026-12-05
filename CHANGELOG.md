@@ -7,6 +7,23 @@ README / USAGE 不再各自写版本号，改动到这里就同步。
 
 ## 2026-12-05
 
+### 修改：塌陷胶砖强制 0.3 mm，并把这件事强制汇报
+
+第一版胶厚严格按 shell gap，结果 392 个连接里有 **146 个**至少一块砖厚度 <0.01 mm
+（共 676 块砖）——两中面重合的地方 gap 就是 0，砖退化。
+
+- 新增第二遍：只对这批 `EraseConnectionFeRep`，再 `SpecifyGap=0.3` + `ForceGap=true`
+  重转；其余连接不动，仍按各自 shell gap。
+- 为什么必须两遍：`SpecifyGap` 是 **session 级**的 pattern 默认值，设了就影响之后所有
+  realization，没法在同一次调用里"只强制薄的"。
+- 汇报是硬要求：日志打印 `!! N of M bonds realised with a collapsed brick...`，
+  `report["collapsed"]` 带 `collapsed_before` / `collapsed_conn_ids` / `realized` /
+  `collapsed_after` / `thickness_after`。重转后仍塌陷的进 `still_collapsed_ids`。
+- 本次实测：146/146 重转成功，重转后 **0 块塌陷**，这批砖厚 min 0.162 / 中位 0.69 / max 2.18；
+  全 deck `CHEXA 6 481`、`RBE3 19 011`、`RBE2 219`，自由节点 0，材料闭环，门禁 ok。
+- 参数：`force_collapsed`（默认 true）、`force_gap`（默认 0.3）、`collapse_threshold`（默认 0.01）。
+- 测试增加 4 项（塌陷判定、未测量的不强制、阈值生效、砖厚取跨面对），共 17 项。
+
 ### 新增：`ansa-adhesive-connection` 技能（胶粘 ACM，胶厚按 shell gap）
 
 胶接此前一直是「接口同源但没验证」。这一版做成可跑的技能，并在 553 件模型上跑通。

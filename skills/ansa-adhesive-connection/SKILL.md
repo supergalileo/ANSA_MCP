@@ -18,7 +18,8 @@ an adhesive material on every property, and one property/part per adhesive class
   two and silently drops a third
 - **`CHEXA` bricks through the joint and an `RBE3` spider on each plate**
 - **brick thickness = the shell gap** (`SpecifyGap` empty, `ForceGap` false), so
-  no hand-entered adhesive thickness is invented
+  no hand-entered adhesive thickness is invented — except where the gap collapses
+  to zero, and those are **forced to `force_gap` (0.3 mm) and reported**
 - **adhesive material on every `PSOLID`** — ANSA creates it and then leaves it out
   of the export, so the deck is patched afterwards
 - **one property and one part per class**: `ADH_STRUCT`, `ADH_PATCH`, `ADH_FOAM`
@@ -105,6 +106,29 @@ RESULT
 `limit` caps the body count for a first look; `parts` is not used — the plates
 come from the audit.
 
+### 1b. Collapsed bricks are forced, and always reported
+
+Where the two mid-surfaces coincide the followed gap is zero and the brick is
+degenerate. Those bonds get a **second pass**: `EraseConnectionFeRep` on the
+collapsed subset only, then `SpecifyGap = force_gap` (default 0.3 mm) plus
+`ForceGap = true`, and re-realise. Everything else keeps its measured gap.
+
+This is a modelling decision, so the run always says it out loud:
+
+```
+!! 6 of 20 bonds realised with a collapsed brick (thickness < 0.010 mm); forcing 0.30 mm
+forced 6 bonds to 0.30 mm; after the pass 0 still under 0.010 mm, thickness median 0.49
+```
+
+`report["collapsed"]` carries `collapsed_before` / `collapsed_conn_ids` /
+`realized` / `collapsed_after` / `thickness_after`. **Quote those numbers when
+reporting to the user** — a forced thickness means the deck no longer says "the
+gap here is whatever the geometry is". Bonds that resist even the forced pass stay
+listed in `still_collapsed_ids`.
+
+`SpecifyGap` is a session-wide pattern default, which is why this cannot be folded
+into the main call: one call cannot both follow the gap and force it.
+
 ### 2. Verify
 
 ```bash
@@ -123,6 +147,9 @@ collapsed (<0.01 mm) bricks.
 | `rep` | `"AdhesiveFace_RBE3_HEXA_RBE3"` | FE representation — **underscores**, not hyphens |
 | `material` | `{"name":"adhesive","E":2000,"NU":0.4,"RHO":1.2e-9}` | put on every weld `PSOLID` and patched into the deck |
 | `group_parts` / `group_prefix` | True / `"ADH"` | one `PSOLID` + `ANSAPART` per class |
+| `force_collapsed` | True | second pass for zero-thickness bonds; False = report only |
+| `force_gap` | 0.3 | thickness given to those bonds, mm |
+| `collapse_threshold` | 0.01 | a brick thinner than this counts as collapsed |
 | `limit` | 0 (all bonded) | cap for a first run |
 | `export_nas` / `save_ansa` / `out_json` | — | outputs |
 | `radius` (audit) | 6.0 → use 8 on vehicle scale | ball for the plate search |
@@ -157,7 +184,8 @@ collapsed (<0.01 mm) bricks.
 | `CreateCurvesAtTubesCenterLine` on adhesive bodies | returns an **empty dict** — adhesive bodies are open shells (5–7 faces), not tubes. There is no ready-made centreline. |
 | `CurvesFromEntities` on a bead | returns 45–55 per-face fragments; the longest is far shorter than the bead (194 mm on a 526 mm body), so stitching "the two long rails" silently produces a wrong midline. This is why the face representation is used. |
 | the representation name | `AdhesiveFace_RBE3_HEXA_RBE3` (underscores). The hyphen spelling that works for spot welds does not exist here. |
-| a zero-thickness brick | the two mid-surfaces coincide, so the followed gap is 0; the brick is degenerate. Report the count; force a thickness with `SpecifyGap`+`ForceGap` only when the project says so. |
+| a zero-thickness brick | the two mid-surfaces coincide, so the followed gap is 0; the brick is degenerate. Handled by a second pass (`EraseConnectionFeRep` + `SpecifyGap`/`ForceGap`), and the count is always reported. |
+| `SpecifyGap` cannot be applied selectively | it is a session-wide pattern default: setting it changes every later realisation. Hence the two-pass design — the first pass follows the gap, only the collapsed subset is erased and re-realised with the forced value. |
 | free nodes after realisation | inserting the brick's nodes splits plate shells; the free-node gate is the fastest way to see a spider that ties nothing. |
 
 ## Verification
@@ -175,6 +203,7 @@ own connection check (codes `E3881` thickness, `E3877` outer-part distance).
 | material | every `PSOLID` MID has a `MAT1`, and the adhesive one carries E/NU/RHO |
 | grouping | `ADH_STRUCT` / `ADH_PATCH` / `ADH_FOAM` each own a `PSOLID` and an `ANSAPART` |
 | free grids | **0** |
+| collapsed bricks | counted before and after the forced pass; `collapsed_after` should read 0, and `thickness_after` ≈ `force_gap` |
 
 Reference numbers, 403 bonded bodies on the 553-part BIW (359 bonds realised):
 `CHEXA 4 969`, `RBE3 15 739`, `RBE2 217` fallback, `PSOLID` 3 (ADH_STRUCT /

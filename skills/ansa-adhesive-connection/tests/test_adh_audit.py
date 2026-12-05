@@ -112,5 +112,66 @@ class TestPairing(unittest.TestCase):
         self.assertEqual(d["bodies"][0]["verdict"], "floating")
 
 
+def load_build(base=None):
+    """adh_build.py imports `ansa`, which only exists inside ANSA - exec it with stubs."""
+    ns = {"base": base if base is not None else object(),
+          "constants": type("C", (), {"NASTRAN": 1}),
+          "connections": object(), "session": object(),
+          "PARAMS": {}, "_ADH_AUTORUN": False, "__name__": "adh_build"}
+    path = os.path.join(SCRIPTS, "adh_build.py")
+    with open(path, encoding="utf-8") as fh:
+        exec(compile(fh.read(), path, "exec"), ns)
+    return ns
+
+
+class TestCollapseSelection(unittest.TestCase):
+    """The rule that decides which bonds get a forced thickness."""
+
+    def setUp(self):
+        self.ns = load_build()
+
+    def test_thin_brick_is_selected(self):
+        measured = {1: {"min_t": 0.0}, 2: {"min_t": 0.3}, 3: {"min_t": None}}
+        self.assertEqual(self.ns["collapsed_ids"](measured, 0.01), [1])
+
+    def test_unmeasured_bond_is_not_forced(self):
+        measured = {7: {"min_t": None, "bricks": 0}}
+        self.assertEqual(self.ns["collapsed_ids"](measured, 0.01), [])
+
+    def test_threshold_is_honoured(self):
+        measured = {1: {"min_t": 0.05}}
+        self.assertEqual(self.ns["collapsed_ids"](measured, 0.01), [])
+        self.assertEqual(self.ns["collapsed_ids"](measured, 0.1), [1])
+
+
+class TestBrickThickness(unittest.TestCase):
+    """Thickness must be read from the eight brick grids, across the joint."""
+
+    class Grid:
+        def __init__(self, xyz):
+            self.xyz = xyz
+
+    class Brick:
+        def __init__(self, grids):
+            self.grids = grids
+
+        def get_entity_values(self, deck, labels):
+            return {"G%d" % (i + 1): g for i, g in enumerate(self.grids)}
+
+    class FakeBase:
+        def __init__(self, coords):
+            self.coords = coords
+
+        def GetEntityCardValues(self, deck, grid, labels):
+            x, y, z = self.coords[grid.xyz]
+            return {"X1": x, "X2": y, "X3": z}
+
+    def test_across_pair_is_the_thickness(self):
+        coords = {i: (0.0, 0.0, 0.0 if i < 4 else 0.3) for i in range(8)}
+        brick = self.Brick([self.Grid(i) for i in range(8)])
+        ns = load_build(self.FakeBase(coords))
+        self.assertAlmostEqual(ns["brick_thickness"](brick), 0.3, places=6)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

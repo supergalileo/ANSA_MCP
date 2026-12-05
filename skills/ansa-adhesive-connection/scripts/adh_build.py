@@ -7,6 +7,8 @@
         "rep":        "AdhesiveFace_RBE3_HEXA_RBE3",
         "material":   {"name": "adhesive", "E": 2000.0, "NU": 0.4, "RHO": 1.2e-9},
         "group_parts": True, "group_prefix": "ADH",
+        "force_gap": 0.3,              # thickness forced into collapsed bricks
+        "force_collapsed": True,       # False = report them and leave the gap alone
         "probe_xml":  r"D:/case/_adh_conns.xml",
         "export_nas": r"D:/case/adh_ACM.nas",
         "out_json":   r"D:/case/_adh_build.json",
@@ -40,6 +42,7 @@ bricks afterwards; a gap that collapses to zero is reported, not papered over.
 """
 
 import json
+import math
 import os
 import xml.etree.ElementTree as ET
 
@@ -164,6 +167,129 @@ def verify_attachment(conns, probe_xml):
     bad = [(b, c) for b, c in conns if got.get(c._id, 0) != 2]
     print("attachment: %d with two plates, %d otherwise" % (len(two), len(bad)))
     return two, bad, got
+
+
+
+
+def _grid_xyz(grid):
+    v = base.GetEntityCardValues(DECK, grid, ["X1", "X2", "X3"]) or {}
+    try:
+        return (float(v["X1"]), float(v["X2"]), float(v["X3"]))
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def brick_thickness(el):
+    """Brick height through the joint: the shortest across-pair of (n, n+4)."""
+    try:
+        v = el.get_entity_values(DECK, ["G1", "G2", "G3", "G4", "G5", "G6", "G7", "G8"])
+    except Exception:  # noqa: BLE001
+        return None
+    if not v:
+        return None
+    pts = []
+    for i in range(1, 9):
+        g = v.get("G%d" % i)
+        if g is None:
+            return None
+        p = _grid_xyz(g)
+        if p is None:
+            return None
+        pts.append(p)
+    best = None
+    for i in range(4):
+        a, b = pts[i], pts[i + 4]
+        d = math.sqrt(sum((a[k] - b[k]) ** 2 for k in range(3)))
+        best = d if best is None else min(best, d)
+    return best
+
+
+def measure_by_connection(conns):
+    """{conn id: {"bricks": n, "min_t": t, "median_t": t}} for the bricks each bond owns."""
+    by_part = _entities_by_part(("SOLID",))
+    out = {}
+    for b, c in conns:
+        own = by_part.get(c._id, {}).get("SOLID", [])
+        ts = []
+        for el in own:
+            t = brick_thickness(el)
+            if t is not None:
+                ts.append(t)
+        ts.sort()
+        out[c._id] = {"bricks": len(own), "measured": len(ts),
+                      "min_t": None if not ts else ts[0],
+                      "median_t": None if not ts else ts[len(ts) // 2]}
+    return out
+
+
+def collapsed_ids(measured, threshold=0.01):
+    """Connections whose thinnest brick is under the threshold (pure, testable)."""
+    out = []
+    for cid, v in measured.items():
+        t = v.get("min_t")
+        if t is not None and t < threshold:
+            out.append(cid)
+    return sorted(out)
+
+
+def force_collapsed_thickness(conns, probe_xml, gap=0.3, threshold=0.01):
+    """Give zero-thickness bonds a real thickness, and say so loudly.
+
+    A bond whose two mid-surfaces coincide realises with a zero-height brick: the
+    pattern followed the shell gap, and the gap is zero. `SpecifyGap` + `ForceGap`
+    is the only lever - but it is a session-wide pattern default, so it cannot be
+    applied to "just the thin ones" in the same call as everything else.
+
+    Hence two passes: realise normally, measure, then erase and re-realise only the
+    collapsed subset with a forced gap. The count is printed as a warning and
+    carried in the report, because a forced thickness is a modelling decision, not
+    a detail - the deck no longer says "the gap here is whatever the geometry is".
+    """
+    mine = measure_by_connection(conns)
+    thin = set(collapsed_ids(mine, threshold))
+    collapsed = [(b, c) for b, c in conns if c._id in thin]
+    report = {"threshold": threshold, "gap": gap,
+              "measured": len(mine),
+              "collapsed_before": len(collapsed),
+              "collapsed_conn_ids": [c._id for _, c in collapsed][:500]}
+    if not collapsed:
+        print("collapsed bricks: 0 - nothing to force")
+        return report
+
+    print("!! %d of %d bonds realised with a collapsed brick (thickness < %.3f mm); "
+          "forcing %.2f mm via SpecifyGap+ForceGap"
+          % (len(collapsed), len(conns), threshold, gap))
+    try:
+        connections.EraseConnectionFeRep([c for _, c in collapsed])
+    except Exception as exc:  # noqa: BLE001
+        report["erase_error"] = str(exc)
+        print("  ! EraseConnectionFeRep failed: %s" % exc)
+        return report
+    try:
+        connections.SetDefault(("AdhesiveFace_RBE3_HEXA_RBE3_SpecifyGap", str(gap)))
+        connections.SetDefault(("AdhesiveFace_RBE3_HEXA_RBE3_ForceGap", "true"))
+    except Exception as exc:  # noqa: BLE001
+        report["settings_error"] = str(exc)
+        print("  ! SetDefault SpecifyGap/ForceGap failed: %s" % exc)
+    n = connections.RealizeConnections([c for _, c in collapsed],
+                                       {"AdhesiveFace_Type": "AdhesiveFace_RBE3_HEXA_RBE3"})
+    after = measure_by_connection(collapsed)
+    ts = sorted(v["min_t"] for v in after.values() if v.get("min_t") is not None)
+    still = [cid for cid, v in after.items()
+             if v.get("min_t") is not None and v["min_t"] < threshold]
+    report.update({"realized": n, "collapsed_after": len(still),
+                   "still_collapsed_ids": still[:500],
+                   "thickness_after": None if not ts else {
+                       "min": round(ts[0], 4), "median": round(ts[len(ts) // 2], 4),
+                       "max": round(ts[-1], 4)}})
+    print("forced %d bonds to %.2f mm; after the pass %d still under %.3f mm, "
+          "thickness median %s"
+          % (n or 0, gap, len(still), threshold,
+             report["thickness_after"]["median"] if ts else None))
+    if still:
+        print("!! %d bonds stayed collapsed - they are listed in the report"
+              % len(still))
+    return report
 
 
 def _read_mat(mat):
@@ -366,6 +492,11 @@ def run(params):
     material = dict(ADHESIVE, **(params.get("material") or {}))
     report["realize"] = realize(good, params.get("rep", "AdhesiveFace_RBE3_HEXA_RBE3"),
                                 material)
+    if params.get("force_collapsed", True):
+        report["collapsed"] = force_collapsed_thickness(
+            good, params["probe_xml"],
+            gap=float(params.get("force_gap", 0.3)),
+            threshold=float(params.get("collapse_threshold", 0.01)))
     report["groups"] = group_by_class(good, params, material)
 
     if params.get("export_nas"):
