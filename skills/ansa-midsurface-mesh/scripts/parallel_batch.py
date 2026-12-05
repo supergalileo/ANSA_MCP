@@ -247,6 +247,20 @@ def main():
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--engine", default="mesh", choices=["mesh", "batchmesh"])
     ap.add_argument("--nas", type=int, default=1, help="1 = export a .nas per part")
+    ap.add_argument("--min-edge", type=float, default=0.0,
+                    help="shell edge lower gate (mm); 0 disables it")
+    ap.add_argument("--max-edge", type=float, default=0.0,
+                    help="shell edge upper gate (mm); 0 disables it")
+    ap.add_argument("--max-components", type=int, default=0,
+                    help="fail a part mesh split into more than this many blocks")
+    ap.add_argument("--expected-components", type=int, default=0,
+                    help="fail unless a part has exactly this many blocks")
+    ap.add_argument("--strict-unused-nodes", action="store_true",
+                    help="an unreferenced GRID becomes a failure")
+    ap.add_argument("--materials", default="",
+                    help="material map JSON; each part's MAT1 is bound and read back")
+    ap.add_argument("--require-materials", action="store_true",
+                    help="refuse parts that have no entry in the material map")
     # `dest` is explicit because the rest of this file reads `args.ansa_bat`;
     # argparse would otherwise derive `ana_bat` from `--ana-bat` and the whole
     # driver dies with AttributeError before launching a single worker.
@@ -267,6 +281,10 @@ def main():
     src, out = os.path.abspath(args.src), os.path.abspath(args.out)
     mpar = os.path.abspath(args.mpar) if args.mpar else ""
     qual = os.path.abspath(args.qual) if args.qual else ""
+    materials = os.path.abspath(args.materials) if args.materials else ""
+    if materials and not os.path.isfile(materials):
+        print("material map not found: %s" % materials)
+        return 2
     ansa_bat = os.path.abspath(args.ansa_bat) if args.ansa_bat else ""
     if not ansa_bat or not os.path.isfile(ansa_bat):
         print(ansa_bat and "ansa64.bat not found: %s" % ansa_bat
@@ -313,7 +331,15 @@ def main():
         wparam = {"folder": wdir.replace("\\", "/"),
                   "out_dir": out.replace("\\", "/"),
                   "stems_file": stems_path.replace("\\", "/"),
-                  "progress": os.path.join(drv, w + ".jsonl").replace("\\", "/")}
+                  "progress": os.path.join(drv, w + ".jsonl").replace("\\", "/"),
+                  "min_edge_mm": args.min_edge,
+                  "max_edge_mm": args.max_edge,
+                  "max_components": args.max_components,
+                  "expected_components": args.expected_components,
+                  "strict_unused_nodes": args.strict_unused_nodes,
+                  "require_materials": args.require_materials}
+        if materials:
+            wparam["material_map"] = materials.replace("\\", "/")
         script_path = os.path.join(slices, w + ".py")
         write_runner(script_path, wparam, mpar, qual, args.engine,
                      bool(args.nas), HERE)

@@ -83,7 +83,7 @@ def _scripts_dir(override=None):
     raise FileNotFoundError("process_part.py not found; looked in %r" % (cands,))
 
 PUBLISHED = {"done", "geometry_only", "not_sheet_metal", "skin_failed",
-             "error", "crash", "hardware"}
+             "error", "crash", "hardware", "verify_failed"}
 CODE_RE = re.compile(r"([A-Za-z]\d{7,10})")
 BINDEX_RE = re.compile(r"^([A-Za-z]\d+)_")     # B0029_ / O004_ / R007_
 
@@ -287,7 +287,8 @@ def run(params):
                 ok_end = e
         if ok_end and not (params.get("redo_failed")
                            and ok_end.get("status") in ("skin_failed", "geometry_only",
-                                                        "error", "crash", "hardware")):
+                                                        "error", "crash", "hardware",
+                                                        "verify_failed")):
             rows.append({k: ok_end.get(k) for k in
                          ("part", "code", "status", "is_sheet_metal", "fraction",
                           "estimated_T", "repaired", "skin_faces", "skin_check",
@@ -326,7 +327,17 @@ def run(params):
              "sheet_metal_fraction": params.get("sheet_metal_fraction", 0.5),
              "max_sheet_thickness": params.get("max_sheet_thickness", 4.0),
              "hardware_area": hw_area,
+             "out_dir": out_dir,
              "change_option": params.get("change_option", "macro perimeters")}
+        # Export gates and the material map are project inputs: they must reach
+        # the worker unchanged, or the batch runs with weaker gates than the
+        # caller asked for.
+        for key in ("min_edge_mm", "max_edge_mm", "max_components",
+                    "expected_components", "strict_unused_nodes",
+                    "materials", "material_map", "require_materials",
+                    "scripts_dir"):
+            if params.get(key) not in (None, "", False):
+                p[key] = params[key]
         if out_dir:
             p["save"] = os.path.join(out_dir, stem + ".ansa")
             if params.get("nas"):
@@ -358,6 +369,10 @@ def run(params):
             "props": [(q.get("name"), q.get("T")) for q in (res.get("props") or [])],
             "ansa": r.get("saved"), "nas": r.get("nas"),
             "seconds": secs,
+            "export_gate": r.get("export_gate"),
+            "nas_verified": r.get("nas_verified"),
+            "material": (r.get("material_spec") or {}).get("name"),
+            "preserved": r.get("preserved"),
             "reason": r.get("error") or r.get("note")
                       or ("Skin produced no middle-surface faces" if
                           r.get("status") == "skin_failed" else None),

@@ -289,6 +289,83 @@ def rename_prop(deck, pid, name):
         return False
 
 
+# --------------------------------------------------------------- new helpers
+# `process_part.py` is executed with `exec(open(...).read(), globals())`, so
+# `__file__` may or may not exist and `sys.path` does not contain this folder.
+# Siblings are loaded by absolute path, with three ways to find them.
+_MODULE_CACHE = {}
+
+
+def scripts_dir(params=None):
+    """Folder holding the sibling scripts.
+
+    Called from inside ANSA the module is exec'd from a string, so `__file__` is
+    usually absent. Four sources, in order: an explicit `scripts_dir` param (the
+    batch drivers pass it), the environment, the module path, and a walk up from
+    the working directory that looks for `skills/ansa-midsurface-mesh/scripts`.
+    """
+    candidates = [(params or {}).get("scripts_dir"),
+                  os.environ.get("ANSA_MIDSURF_SCRIPTS")]
+    try:
+        candidates.append(os.path.dirname(os.path.abspath(__file__)))
+    except NameError:
+        pass
+    candidates.append(os.path.join(
+        os.path.expanduser("~"), ".workbuddy", "skills",
+        "ansa-midsurface-mesh", "scripts"))
+    here = os.path.abspath(os.getcwd())
+    while True:
+        candidates.append(os.path.join(here, "skills", "ansa-midsurface-mesh", "scripts"))
+        parent = os.path.dirname(here)
+        if parent == here:
+            break
+        here = parent
+    for folder in candidates:
+        if folder and os.path.isfile(os.path.join(folder, "nas_checks.py")):
+            return folder
+    return ""
+
+
+def sibling(name, params=None):
+    """Load `scripts/<name>.py`; None when the skill folder cannot be found."""
+    if name in _MODULE_CACHE:
+        return _MODULE_CACHE[name]
+    folder = scripts_dir(params)
+    if not folder:
+        return None
+    import importlib.util
+    path = os.path.join(folder, name + ".py")
+    spec = importlib.util.spec_from_file_location("ansa_" + name, path)
+    if spec is None or spec.loader is None:
+        return None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    _MODULE_CACHE[name] = module
+    return module
+
+
+def save_model(path, log, params, key="saved"):
+    """Save through a staging name, publish only when the file is complete."""
+    if not path:
+        return None
+    delivery = sibling("delivery_io", params)
+    if delivery is None:                      # skill folder not found: old path
+        base.SaveAs(path)
+        log[key] = path
+        return path
+    staged = delivery.staging_path(path)
+    try:
+        base.SaveAs(staged)
+        delivery.publish(staged, path)
+    except Exception as exc:
+        delivery.preserve([staged], os.path.dirname(path) or ".",
+                          "save failed: %s" % str(exc)[:80])
+        raise
+    log[key] = path
+    log[key + "_size"] = os.path.getsize(path)
+    return path
+
+
 def measure(deck):
     shells = base.CollectEntities(deck, None, "SHELL")
     grids = base.CollectEntities(deck, None, "GRID")
@@ -381,9 +458,7 @@ def run(params):
         log["status"] = "hardware"
         log["note"] = ("标准件：%s，表面积 %.0f mm²，不抽中面" % (std_why, area)
                        if area else "标准件：%s，不抽中面" % std_why)
-        if save:
-            base.SaveAs(save)
-            log["saved"] = save
+        save_model(save, log, params)
         return log
 
     # ---------------------------------------------------------- 1. classify
@@ -410,9 +485,7 @@ def run(params):
             log["status"] = "not_sheet_metal"
             log["note"] = (log["classify"].get("reason")
                            or "dominant wall fraction below threshold")
-        if save:
-            base.SaveAs(save)
-            log["saved"] = save
+        save_model(save, log, params)
         return log
 
     # ------------------------------------------------------------ 2. repair
@@ -558,9 +631,7 @@ def run(params):
             log["status"] = "skin_failed"
             log["note"] = ("Skin produced no middle-surface faces after repair steps: %s"
                            % (", ".join(log["repair_steps"]) or "none"))
-        if save:
-            base.SaveAs(save)
-            log["saved"] = save
+        save_model(save, log, params)
         return log
 
     # ------------------------------------------------- 3. name the properties
@@ -617,43 +688,118 @@ def run(params):
     log["result"] = measure(deck)
     log["status"] = "done" if log["result"]["n_SHELL"] else "geometry_only"
 
-    if save:
-        parent = os.path.dirname(save)
-        if parent:
-            os.makedirs(parent, exist_ok=True)
-        if os.path.isfile(save):
-            os.remove(save)
-        base.SaveAs(save)
-        log["saved"] = save
-        log["saved_size"] = os.path.getsize(save) if os.path.isfile(save) else 0
-
+    # ---------------------------------------------- 5. material, save, export
+    # All three write through staging names. Nothing reaches the delivery path
+    # until the exported deck has been read back and accepted, so a failed export
+    # can never leave a half-model where the solver (or the next run) expects a
+    # finished one.
     nas = params.get("nas")
-    if nas:
-        # A CATPart arrives with a placeholder material whose DEFINED flag is NO;
-        # ANSA then drops MAT1 from the solver deck while PSHELL still points at
-        # MID 1. Flip the flag before exporting and re-save so the .ansa agrees.
-        mats = []
-        for m in base.CollectEntities(deck, None, "__MATERIALS__"):
-            try:
-                base.SetEntityCardValues(deck, m, {"DEFINED": "YES"})
-                mats.append({"id": int(m._id), "name": m._name})
-            except Exception:
-                pass
-        log["materials_defined"] = mats
+    delivery = sibling("delivery_io", params)
+    mat_mod = sibling("material_binding", params)
+    nas_checks = sibling("nas_checks", params)
+    rid = delivery.run_id() if delivery else ""
+    root = params.get("out_dir") or os.path.dirname(save or nas or "") or "."
+    staged_save = (delivery.staging_path(save, rid) if delivery and save else save)
+    staged_nas = (delivery.staging_path(nas, rid) if delivery and nas else nas)
+
+    spec = None
+    try:
+        if mat_mod:
+            mapping = mat_mod.load_map(params)
+            if mapping:
+                spec = mat_mod.spec_for(mapping, code)
+                if spec is None:
+                    raise mat_mod.MaterialBindingError(
+                        "材料表里没有 %s；不做默认回退" % code)
+                log["material_binding"] = mat_mod.bind(deck, mid_pids, spec, base)
+                log["material_spec"] = mat_mod.validate_spec(spec, code)
+            elif params.get("require_materials"):
+                raise mat_mod.MaterialBindingError(
+                    "require_materials=True 但没有 materials / material_map")
+
+        if staged_save:
+            parent = os.path.dirname(staged_save)
+            if parent:
+                os.makedirs(parent, exist_ok=True)
+            base.SaveAs(staged_save)
+
+        if staged_nas:
+            # A CATPart arrives with a placeholder material whose DEFINED flag is
+            # NO; ANSA then drops MAT1 from the deck while PSHELL still points at
+            # MID 1. Flip the flag before exporting and re-save so the .ansa agrees.
+            mats = []
+            for m in base.CollectEntities(deck, None, "__MATERIALS__"):
+                try:
+                    base.SetEntityCardValues(deck, m, {"DEFINED": "YES"})
+                    mats.append({"id": int(m._id), "name": m._name})
+                except Exception:
+                    pass
+            log["materials_defined"] = mats
+            parent = os.path.dirname(staged_nas)
+            if parent:
+                os.makedirs(parent, exist_ok=True)
+            log["nas_ret"] = base.OutputNastran(filename=staged_nas)
+    except Exception as exc:
+        log["error"] = str(exc)[:300]
+        # Not "done": the model may be meshed, but nothing was delivered, and a
+        # summary that counts it would repeat the silent-pass problem.
+        log["status"] = "error"
+        if delivery:
+            log["preserved"] = delivery.preserve(
+                [staged_save, staged_nas], root,
+                "process_part: %s" % log["error"], rid)
+        log["ok"] = False
+        return log
+
+    # ------------------------------------------------ 6. read the deck back
+    gate = {"ok": True, "failures": [], "notes": [], "mesh": {}}
+    if staged_nas and nas_checks:
+        gate = nas_checks.validate(
+            staged_nas,
+            min_edge_mm=float(params.get("min_edge_mm") or 0.0),
+            max_edge_mm=float(params.get("max_edge_mm") or 0.0),
+            max_components=int(params.get("max_components") or 0),
+            expected_components=int(params.get("expected_components") or 0),
+            strict_unused_nodes=bool(params.get("strict_unused_nodes")),
+            expected_material=log.get("material_spec"))
+        mesh = gate.get("mesh") or {}
+        log["export_gate"] = {
+            "ok": gate["ok"], "failures": gate["failures"], "notes": gate["notes"],
+            "shells": mesh.get("shells"), "min_edge": mesh.get("min_edge"),
+            "max_edge": mesh.get("max_edge"), "components": mesh.get("components"),
+            "unused_nodes": mesh.get("unused_nodes"),
+            "materials": mesh.get("materials"),
+        }
+        log["nas_verified"] = gate["ok"]
+
+    # --------------------------------------------- 7. publish or preserve
+    if delivery and (staged_save or staged_nas):
+        if gate["ok"]:
+            if staged_save:
+                log["saved_size"] = delivery.publish(staged_save, save)
+                log["saved"] = save
+            if staged_nas:
+                log["nas_size"] = delivery.publish(staged_nas, nas)
+                log["nas"] = nas
+        else:
+            log["status"] = "verify_failed"
+            log["preserved"] = delivery.preserve(
+                [staged_save, staged_nas], root,
+                "export gate: %s" % ("; ".join(gate["failures"]) or "?"), rid)
+            log["ok"] = False
+            return log
+    else:                       # skill folder not found: legacy behaviour
         if save:
-            base.SaveAs(save)
-        parent = os.path.dirname(nas)
-        if parent:
-            os.makedirs(parent, exist_ok=True)
-        if os.path.isfile(nas):
-            os.remove(nas)
-        log["nas_ret"] = base.OutputNastran(filename=nas)
-        log["nas"] = nas
-        log["nas_size"] = os.path.getsize(nas) if os.path.isfile(nas) else 0
+            log["saved"] = save
+            log["saved_size"] = os.path.getsize(save) if os.path.isfile(save) else 0
+        if nas:
+            log["nas"] = nas
+            log["nas_size"] = os.path.getsize(nas) if os.path.isfile(nas) else 0
 
     log["ok"] = log["status"] == "done"
     return log
 
 
-RESULT = run(globals().get("PARAMS", {}) or {})
-RESULT
+if not globals().get("ANSA_MIDSURF_IMPORT_ONLY"):
+    RESULT = run(globals().get("PARAMS", {}) or {})
+    RESULT

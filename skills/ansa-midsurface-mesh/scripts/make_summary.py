@@ -31,6 +31,7 @@ Casting results were found; it costs a few minutes over a few hundred decks.
 import argparse
 import collections
 import csv
+import importlib.util
 import json
 import os
 import re
@@ -38,12 +39,31 @@ import sys
 
 ORDER = {"done": 0, "rescued": 1, "rescued_var": 2, "hardware": 3,
          "geometry_only": 4, "skin_failed": 5, "not_sheet_metal": 6,
-         "casting_partial": 7, "mesh_failed": 8, "casting_failed": 9,
-         "crash": 10, "timeout": 11, "died": 12, "error": 13, "unfinished": 14}
+         "casting_partial": 7, "verify_failed": 7.5, "mesh_failed": 8,
+         "casting_failed": 9, "crash": 10, "timeout": 11, "died": 12,
+         "error": 13, "unfinished": 14}
 DELIVERED = ("done", "rescued", "rescued_var")
 COLS = ["零件", "中文名称", "编号", "状态", "是否钣金", "薄壁面积占比", "表面积mm2",
         "判定厚度mm", "是否修复", "中面面数", "其中check桶", "总面数", "壳单元",
-        "边长P50", "property", "ansa", "nas", "耗时s", "校验", "备注", "原因"]
+        "边长P50", "边长范围", "property", "材料", "ansa", "nas", "耗时s",
+        "校验", "备注", "原因"]
+
+
+def _sibling(name):
+    """Load a sibling script by path; None when this checkout lacks it."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), name + ".py")
+    if not os.path.isfile(path):
+        return None
+    spec = importlib.util.spec_from_file_location("ansa_" + name, path)
+    if spec is None or spec.loader is None:
+        return None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+NAS = _sibling("nas_checks")
+MATERIAL = _sibling("material_binding")
 
 
 # --------------------------------------------------------------------- input
@@ -114,8 +134,31 @@ def check_deck(nas_path):
     return True, ""
 
 
-def gates(rec, target, p50_tol):
-    """Verification gates for one `done` row -> {"fails": [...], "notes": [...]}."""
+def deck_gate(nas_path, opts=None):
+    """Read the exported deck back and return every reason it is not deliverable.
+
+    Falls back to the old "MAT1 exists" check only when `nas_checks.py` is absent
+    from this checkout, so a trimmed install still runs.
+    """
+    opts = opts or {}
+    if NAS is None:
+        ok, note = check_deck(nas_path)
+        return {"fails": [] if ok else [note], "notes": [], "mesh": {}}
+    result = NAS.validate(
+        nas_path,
+        min_edge_mm=opts.get("min_edge") or 0.0,
+        max_edge_mm=opts.get("max_edge") or 0.0,
+        max_components=opts.get("max_components") or 0,
+        expected_components=opts.get("expected_components") or 0,
+        strict_unused_nodes=bool(opts.get("strict_unused_nodes")),
+        expected_material=opts.get("material"))
+    return {"fails": result["failures"], "notes": result["notes"],
+            "mesh": result["mesh"]}
+
+
+def gates(rec, target, p50_tol, opts=None):
+    """Verification gates for one `done` row -> {"fails", "notes", "mesh"}."""
+    opts = opts or {}
     bad, notes = [], []
     n = rec.get("n_SHELL") or 0
     if not n:
@@ -140,12 +183,21 @@ def gates(rec, target, p50_tol):
                 bad.append("属性 %s 仍是占位 T=1.0" % p[0])
         except Exception:
             bad.append("属性 %s 厚度不可读" % (p[0] if p else "?"))
-    ok, note = check_deck(rec.get("nas"))
-    if not ok:
-        bad.append(note)
+    deck = deck_gate(rec.get("nas"), opts)
+    bad.extend(deck["fails"])
+    notes.extend(deck["notes"])
     if not (rec.get("ansa") and os.path.isfile(rec["ansa"])):
         bad.append("缺 .ansa")
-    return {"fails": bad, "notes": notes}
+    return {"fails": bad, "notes": notes, "mesh": deck["mesh"]}
+
+
+def edge_range(mesh):
+    """'2.08..7.19' for the CSV, or '' when the deck was not parsed."""
+    mesh = mesh or {}
+    lo, hi = mesh.get("min_edge"), mesh.get("max_edge")
+    if lo is None or hi is None:
+        return ""
+    return "%.2f..%.2f" % (lo, hi)
 
 
 # --------------------------------------------------------- connectivity scan
@@ -227,7 +279,7 @@ def read_casting(folder):
     return out
 
 
-def overlay_casting(row, rec, target, p50_tol):
+def overlay_casting(row, rec, target, p50_tol, opts=None):
     """Fold a Casting result into the main-pass row for the same part.
 
     The casting record carries no `edge_p50` (the mesh is measured on elements,
@@ -246,9 +298,10 @@ def overlay_casting(row, rec, target, p50_tol):
     notes = [rec.get("note") or ""]
     fails = []
     if status in RESCUED:
-        ok, why = check_deck(row["nas"])
-        if not ok:
-            fails.append(why)
+        deck = deck_gate(row["nas"], opts)
+        fails.extend(deck["fails"])
+        row["边长范围"] = edge_range(deck["mesh"])
+        notes.extend(deck["notes"])
         notes.append("Casting 第二遍：面成功率 %s%%" % rec.get("face_rate"))
         notes.append("边长未测（Casting 产物）")
         if rec.get("spread") is not None:
@@ -260,8 +313,8 @@ def overlay_casting(row, rec, target, p50_tol):
 
 
 # --------------------------------------------------------------------- write
-def row_of(rec, gate=None, conn=None):
-    gate = gate or {"fails": [], "notes": []}
+def row_of(rec, gate=None, conn=None, material_name=""):
+    gate = gate or {"fails": [], "notes": [], "mesh": {}}
     props = rec.get("props") or []
     row = {
         "零件": rec.get("part", ""),
@@ -278,7 +331,9 @@ def row_of(rec, gate=None, conn=None):
         "总面数": rec.get("n_FACE"),
         "壳单元": rec.get("n_SHELL"),
         "边长P50": rec.get("edge_p50"),
+        "边长范围": edge_range(gate.get("mesh")),
         "property": "; ".join("%s(T=%s)" % (p[0], p[1]) for p in props if p),
+        "材料": material_name,
         "ansa": rec.get("ansa") or "",
         "nas": rec.get("nas") or "",
         "耗时s": rec.get("seconds"),
@@ -301,6 +356,18 @@ def main():
     ap.add_argument("--connectivity", action="store_true", help="scan each .nas for disjoint blocks")
     ap.add_argument("--casting", default="", help="folder of the Casting second pass to fold in")
     ap.add_argument("--prefix-only", default="", help="limit to parts whose file starts with this")
+    ap.add_argument("--min-edge", type=float, default=0.0,
+                    help="shell edge lower gate (mm); 0 disables it")
+    ap.add_argument("--max-edge", type=float, default=0.0,
+                    help="shell edge upper gate (mm); 0 disables it")
+    ap.add_argument("--max-components", type=int, default=0,
+                    help="fail a deck split into more than this many blocks")
+    ap.add_argument("--expected-components", type=int, default=0,
+                    help="fail unless a deck has exactly this many blocks")
+    ap.add_argument("--strict-unused-nodes", action="store_true",
+                    help="an unreferenced GRID is a failure, not a note")
+    ap.add_argument("--materials", default="",
+                    help="material map JSON; each part's MAT1 is read back and compared")
     args = ap.parse_args()
 
     out = args.out
@@ -312,15 +379,37 @@ def main():
         return 1
     casting = read_casting(args.casting) if args.casting else {}
 
-    rows, failed_gate = [], []
+    material_map = {}
+    if args.materials:
+        if MATERIAL is None:
+            print("--materials needs material_binding.py next to this script")
+            return 2
+        try:
+            material_map = MATERIAL.load_map({"material_map": args.materials})
+        except Exception as exc:
+            print("material map rejected: %s" % exc)
+            return 2
+
+    rows, failed_gate, gate_rows = [], [], []
     for part in sorted(ends):
         rec = ends[part]
         if args.prefix_only and not part.upper().startswith(args.prefix_only.upper()):
             continue
-        gate = {"fails": [], "notes": []}
+        code = rec.get("code") or ""
+        spec = material_map.get(code) if material_map else None
+        opts = {"min_edge": args.min_edge, "max_edge": args.max_edge,
+                "max_components": args.max_components,
+                "expected_components": args.expected_components,
+                "strict_unused_nodes": args.strict_unused_nodes,
+                "material": MATERIAL.validate_spec(spec, code) if spec else None}
+        if material_map and spec is None:
+            opts["missing_material"] = True
+        gate = {"fails": [], "notes": [], "mesh": {}}
         conn = None
         if rec.get("status") == "done":
-            gate = gates(rec, args.target, args.p50_tol)
+            gate = gates(rec, args.target, args.p50_tol, opts)
+            if opts.get("missing_material"):
+                gate["fails"].append("材料表里没有 %s；不做默认回退" % code)
             if args.connectivity and rec.get("nas") and os.path.isfile(rec["nas"]):
                 try:
                     conn = nas_components(rec["nas"])
@@ -335,10 +424,29 @@ def main():
                         gate["notes"].append(note)
             if gate["fails"]:
                 failed_gate.append((rec.get("code"), gate["fails"]))
-        row = row_of(rec, gate, None)
+            mesh = gate.get("mesh") or {}
+            gate_rows.append({
+                "part": part, "code": code, "nas": rec.get("nas"),
+                "ok": not gate["fails"], "failures": gate["fails"],
+                "notes": gate["notes"],
+                "shells": mesh.get("shells"),
+                "min_edge": mesh.get("min_edge"),
+                "max_edge": mesh.get("max_edge"),
+                "components": mesh.get("components"),
+                "unused_nodes": mesh.get("unused_nodes"),
+                "materials": mesh.get("materials"),
+                "material": (opts.get("material") or {}).get("name", ""),
+            })
+        elif rec.get("status") == "verify_failed":
+            # process_part already read its own export back and refused it; the
+            # reasons travel in the progress record, the files are in _failed/.
+            gate["fails"] = list((rec.get("export_gate") or {}).get("failures")
+                                 or ["导出门禁未通过（产物已移入 _failed）"])
+            gate["notes"] = list((rec.get("export_gate") or {}).get("notes") or [])
+        row = row_of(rec, gate, None, (opts.get("material") or {}).get("name", ""))
         cast = casting.get(part)
         if cast:
-            overlay_casting(row, cast, args.target, args.p50_tol)
+            overlay_casting(row, cast, args.target, args.p50_tol, opts)
             # Fragmentation is the failure mode of the Casting path (a
             # `MiddleGeometry` result is not stitched), so the scan has to run on
             # the deck that was actually delivered, not on the main-pass one -
@@ -427,10 +535,31 @@ def main():
     p_iss = dump("未解决清单.csv", [r for r in rows if r["状态"] not in DELIVERED + ("hardware",)])
     p_gate = dump("校验不通过.csv", done_bad)
 
+    gate_path = ""
+    if gate_rows:
+        gate_path = os.path.join(out, "_summary_gate.json")
+        with open(gate_path, "w", encoding="utf-8") as fh:
+            json.dump({
+                "target_mm": args.target,
+                "p50_tol": args.p50_tol,
+                "min_edge_mm": args.min_edge,
+                "max_edge_mm": args.max_edge,
+                "max_components": args.max_components,
+                "expected_components": args.expected_components,
+                "strict_unused_nodes": args.strict_unused_nodes,
+                "materials": args.materials,
+                "checked": len(gate_rows),
+                "failed": sum(1 for g in gate_rows if not g["ok"]),
+                "decks": gate_rows,
+            }, fh, ensure_ascii=False, indent=1)
+
     print("parts recorded: %d" % len(rows))
     for k, v in sorted(by_status.items(), key=lambda kv: ORDER.get(kv[0], 20)):
         print("  %-16s %d" % (k, v))
     print("delivered decks: %d, of which failed a gate: %d" % (n_delivered, len(done_bad)))
+    if gate_rows:
+        bad_decks = [g for g in gate_rows if not g["ok"]]
+        print("deck read-back: %d checked, %d failed" % (len(gate_rows), len(bad_decks)))
     if done_bad:
         print("\n-- gate failures (first 15) --")
         for r in done_bad[:15]:
@@ -440,7 +569,8 @@ def main():
         print("\n-- needs a human: %d --" % len(issues))
         for r in issues[:30]:
             print("  %-14s %-16s %s" % (r["编号"], r["状态"], (r["原因"] or "")[:70]))
-    print("\nwrote:\n  %s\n  %s\n  %s\n  %s" % (p_all, p_done, p_iss, p_gate))
+    wrote = [p_all, p_done, p_iss, p_gate] + ([gate_path] if gate_path else [])
+    print("\nwrote:\n  " + "\n  ".join(wrote))
     return 0
 
 
