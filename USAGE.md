@@ -19,8 +19,9 @@
 | `ansa-bushing-connection` | 橡胶衬套 → 2 RBE2 + 1 CBUSH/PBUSH（零长度或真实长度，K1..K6 自动算） | 橡胶本体的超弹/频变特性 |
 | `ansa-seam-weld` | 焊道管 → seam line → **RBE2 / CBAR / 实体 CHEXA+RBE3 / 四边形共节点** 四种表示 | 点焊、胶接、包边（尚未做） |
 | `ansa-spot-weld` | 焊点库 → 每点实测层数（2T/3T/4T/5T）→ **ACM：CHEXA + RBE3**，建不出的点 RBE2 兜底 | 胶接、包边 |
+| `ansa-adhesive-connection` | 胶带面 → 两侧选板 → **ACM：CHEXA + RBE3**，胶厚 = shell gap，按胶型（结构胶/胶块/隔震胶）分 part | 胶的失效/内聚单元 |
 
-五个技能各自带 `SKILL.md`（触发词、流程、坑表）和 `scripts/`（可直接 `exec` 的脚本），
+六个技能各自带 `SKILL.md`（触发词、流程、坑表）和 `scripts/`（可直接 `exec` 的脚本），
 细节看技能目录，本文只讲怎么装、怎么验、怎么排错。
 
 ---
@@ -384,10 +385,9 @@ python skills\ansa-midsurface-mesh\tests\test_process_part_glue.py
 
 **不做**：四面体/体网格、已有壳网格重划、求解与结果评估。
 
-**连接做了四类**：螺栓（2 RBE2 + CBAR）、缝焊（RBE2 / CBAR / 实体 CHEXA / 四边形共节点）、
-点焊（ACM：CHEXA + RBE3，按实测层数分组）、衬套（2 RBE2 + CBUSH）。
-胶接（`AdhesiveLine_Type`）、包边（`Hemming_Type`）尚未实现——它们的接口与缝焊同源，
-但没验证过，不要假设能用。
+**连接做了五类**：螺栓（2 RBE2 + CBAR）、缝焊（RBE2 / CBAR / 实体 CHEXA / 四边形共节点）、
+点焊（ACM：CHEXA + RBE3，按实测层数分组）、胶粘（ACM：CHEXA + RBE3，胶厚按 shell gap）、
+衬套（2 RBE2 + CBUSH）。包边（`Hemming_Type`）尚未实现。
 
 **`ansa_api_search`** 依赖 `tools\ansa_api_index.json`。仓库里已附带一份（按 ANSA 23.1.1 文档生成，
 5 689 条函数，约 6 MB），克隆下来即可搜索；装的不是这个版本就重建，索引不匹配时搜出来的签名会骗人：

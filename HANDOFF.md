@@ -41,7 +41,7 @@ ansa_iap.py            IAP 协议层（官方参考实现有 3 个 bug，这里�
 ansa_ledger.py         operation_id 幂等台账（success/pending/unknown/partial/failed）
 ansa_checks.py         快照 / 差异 / 结构自检的注入脚本
 ansa_doctor.py         安装诊断：找 ANSA、校验 mcp.json、打印可粘贴片段
-skills/                五个技能；ansa-midsurface-mesh 是最大的一块
+skills/                六个技能；ansa-midsurface-mesh 是最大的一块
   └─ scripts/nas_checks.py       导出后自证（读 .nas 回来判门禁）
   └─ scripts/material_binding.py  项目材料写入 MAT1 并回读
   └─ scripts/delivery_io.py       staging → 原子发布；失败件进 _failed/
@@ -76,8 +76,8 @@ tools/                 build_api_index.py（API 索引）、switch_ansa.py（切
 
 1. **`benchmarks/`**：把 540 件数据变成可复现的 20 件子集（合成或脱敏几何 + 期望产出 + 一键脚本）。卡在「哪些模型能脱敏出仓库」。
 2. **版本矩阵**：23.0.0 / 24.1.2 / 25.x 各跑一次 smoke（ping + `ansa_status` + 小网格），做成表格而不是口头声明。
-3. **胶接 / 包边**：`AdhesiveLine_Type`、`Hemming_Type`，接口与缝焊同源但未验证。
-   点焊已于 2026-12-05 完成（`ansa-spot-weld`），见 CHANGELOG 顶部。
+3. **包边**：`Hemming_Type`，接口与缝焊同源但未验证。
+   点焊（`ansa-spot-weld`）与胶粘（`ansa-adhesive-connection`）已于 2026-12-05 完成。
 4. **网页侧**（API 做不了，需管理员）：About 描述仍是单技能文案、topics 为空、Discussions 未开。
 
 ## 7. 踩过的坑（省你半天）

@@ -39,6 +39,13 @@ python skills/ansa-spot-weld/tests/test_spot_verify.py      # deck gates
 python skills/ansa-spot-weld/tests/test_spot_build_glue.py  # descending find_exactly, fake manager
 ```
 
+The adhesive skill ships its own offline suites (14 checks, no ANSA, no licence):
+
+```bash
+python skills/ansa-adhesive-connection/tests/test_adh_audit.py    # plate pairing, class rules
+python skills/ansa-adhesive-connection/tests/test_adh_verify.py   # deck gates, brick thickness
+```
+
 The meshing skill ships its own offline suites (49 checks, no ANSA, no licence):
 
 ```bash
