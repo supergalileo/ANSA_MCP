@@ -7,6 +7,18 @@ README / USAGE 不再各自写版本号，改动到这里就同步。
 
 ## 2026-12-05
 
+### 兼容 mcp 2.x，补 issue 模板
+
+- **mcp 2.x**：2.x 把 `FastMCP` 改名 `MCPServer`（路径 `mcp.server.mcpserver`），
+  旧代码 `from mcp.server.fastmcp import FastMCP` 直接 ModuleNotFoundError。
+  现在服务端先试 1.x、失败再试 2.x，`@tool()` / `run()` / `instructions=` 三种写法两版一致；
+  `requirements.txt` 与 `pyproject.toml` 去掉 `<2` 上限。
+  CI 矩阵增加 `Python 3.11 + mcp>=2` 一档，1.x 三档保持。
+  doctor 不再显示 `fastmcp ok/missing`，改为 `server API 1.x FastMCP / 2.x MCPServer`。
+- `.github/ISSUE_TEMPLATE/`：`bug_report.yml`（要求 doctor 输出与脱敏确认）、
+  `install_help.yml`（安装问题必须贴 doctor --json 与配置条目）、`config.yml`（关闭空白 issue）。
+- 说明：Discussions 需要仓库管理员在网页 Settings 打开，API 无法代做。
+
 ### 新增：安装诊断、可安装包、离线 CI、英文 README
 
 对外部用户而言，最贵的一步从来不是功能，是"装不上"。这一版补齐这一层：

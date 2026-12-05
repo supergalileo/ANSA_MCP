@@ -1,0 +1,53 @@
+name: 安装求助 / Install help
+description: 装不上、连不上、ansa_status 报错
+title: "[install] "
+labels: ["install"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        安装问题九成能在 `ansa_doctor.py` 的输出里看出来：它会列出本机所有 ANSA、
+        判断哪个可用、并检查 `mcp.json` 的 `ansa` 条目。
+
+  - type: textarea
+    id: doctor
+    attributes:
+      label: doctor 输出（必填）
+      description: `python ansa_doctor.py --json`
+      render: json
+    validations:
+      required: true
+
+  - type: textarea
+    id: config
+    attributes:
+      label: mcp.json 里的 ansa 条目
+      description: 只贴 `mcpServers.ansa`，把用户名等路径脱敏
+      render: json
+    validations:
+      required: true
+
+  - type: input
+    id: client
+    attributes:
+      label: 客户端
+      description: WorkBuddy / Claude Code / Cursor / Codex + 版本
+      placeholder: WorkBuddy 5.12.3
+    validations:
+      required: true
+
+  - type: input
+    id: python
+    attributes:
+      label: Python 与 mcp 版本
+      placeholder: "Python 3.11.9 / mcp 2.0.1"
+    validations:
+      required: true
+
+  - type: textarea
+    id: symptom
+    attributes:
+      label: 具体现象
+      description: 客户端里看到的报错原文、或 `ansa_status` 的返回
+    validations:
+      required: true

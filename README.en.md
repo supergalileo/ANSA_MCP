@@ -55,7 +55,7 @@ Requirements: Windows, ANSA installed, Python 3.10+.
 ```bash
 git clone https://github.com/supergalileo/ANSA_MCP
 cd ANSA_MCP
-pip install -r requirements.txt
+pip install -r requirements.txt      # mcp 1.x (FastMCP) and 2.x (MCPServer) both work
 ```
 
 ```bash

@@ -100,7 +100,7 @@ ANSA 官方参考实现（`<ANSA>/scripts/RemoteControl/`）有三个问题，�
 **逐步安装说明见 [USAGE.md](USAGE.md)**（含 MCP 配置、Skill 安装、常见问题）。下面是速查：
 
 ```bash
-pip install -r requirements.txt
+pip install -r requirements.txt   # mcp 1.x（FastMCP）与 2.x（MCPServer）都支持
 ```
 
 不知道 ANSA 装在哪、或者配置里的路径已经失效，先跑诊断——它会扫注册表、常见安装目录和 PATH，

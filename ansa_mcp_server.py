@@ -44,13 +44,20 @@ from pathlib import Path
 from typing import Any, Iterable
 
 try:
-    from mcp.server.fastmcp import FastMCP
-except ModuleNotFoundError as _mcp_error:      # mcp 2.x renamed it to MCPServer
-    raise SystemExit(
-        "This server uses the mcp 1.x API (FastMCP), but %s\n"
-        "Install the pinned version:  pip install 'mcp>=1.2.0,<2'\n"
-        "mcp 2.x migration: https://py.sdk.modelcontextprotocol.io/v2/migration/"
-        % _mcp_error) from _mcp_error
+    # mcp 1.x
+    from mcp.server.fastmcp import FastMCP as _ServerClass
+    MCP_SDK_SERIES = "1.x (FastMCP)"
+except ModuleNotFoundError:
+    try:
+        # mcp 2.x renamed FastMCP -> MCPServer; @tool()/run() are unchanged, and
+        # `instructions` must be a keyword (it is, below).
+        from mcp.server.mcpserver import MCPServer as _ServerClass
+        MCP_SDK_SERIES = "2.x (MCPServer)"
+    except ModuleNotFoundError as _mcp_error:
+        raise SystemExit(
+            "No usable MCP SDK: %s\n"
+            "Install either series:  pip install 'mcp>=1.2.0'  (1.x or 2.x)\n"
+            % _mcp_error) from _mcp_error
 
 from ansa_iap import IapClient, IapError, IapOutcomeUnknown, connect_with_retry
 from ansa_ledger import (
@@ -195,7 +202,7 @@ recorded result instead of running the change twice. Reusing an id for a
 different operation is refused.
 """
 
-mcp = FastMCP(SERVER_NAME, instructions=INSTRUCTIONS)
+mcp = _ServerClass(SERVER_NAME, instructions=INSTRUCTIONS)
 
 
 # ------------------------------------------------------------------ helpers ---

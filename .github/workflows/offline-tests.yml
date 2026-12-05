@@ -3,6 +3,7 @@ name: offline tests
 # Only the parts that need neither ANSA nor a licence run here. The real
 # sessions (tests/test_server.py, tests/test_gui_tools.py) stay manual: they
 # start ANSA, consume a licence slot, and are meaningless on a GitHub runner.
+# Two SDK series are exercised: mcp 1.x (FastMCP) and 2.x (MCPServer).
 
 on:
   push:
@@ -19,7 +20,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.10", "3.11", "3.13"]
+        include:
+          - python-version: "3.10"
+            mcp: "1.30.0"
+          - python-version: "3.11"
+            mcp: "1.30.0"
+          - python-version: "3.13"
+            mcp: "1.30.0"
+          - python-version: "3.11"
+            mcp: "2"
     steps:
       - uses: actions/checkout@v4
 
@@ -27,10 +36,15 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
 
-      - name: install runtime dependency
+      - name: install mcp ${{ matrix.mcp }}
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          if [ "${{ matrix.mcp }}" = "2" ]; then
+            pip install "mcp>=2,<3"
+          else
+            pip install "mcp==${{ matrix.mcp }}"
+          fi
+          python -c "import mcp; print('mcp', getattr(mcp, '__version__', 'unknown'))"
 
       - name: ledger, checks and baselines
         run: |

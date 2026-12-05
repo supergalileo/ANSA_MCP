@@ -307,7 +307,7 @@ RESULT = run({
 | 现象 | 原因 | 处理 |
 |---|---|---|
 | `ModuleNotFoundError: mcp` | 用了系统 Python | `command` 指向 `.venv\Scripts\python.exe` |
-| `ModuleNotFoundError: mcp.server.fastmcp` | 装了 mcp **2.x**（2.x 把 `FastMCP` 改名 `MCPServer`） | `pip install "mcp>=1.2.0,<2"`；CI 已固定这个范围 |
+| `ModuleNotFoundError: mcp.server.fastmcp` | 服务端是旧版（只认 1.x），而环境里是 mcp 2.x | 更新到最新代码；本版同时支持 1.x `FastMCP` 与 2.x `MCPServer` |
 | `ansa_status` 找不到 ANSA | `ANSA_HOME` 没设或指错 | 确认目录下有 `ansa64.bat` |
 | 启动就崩 / 中文路径 | ANSA 读不了非 ASCII 路径 | 模型和输出都放纯英文目录 |
 | `RealizeConnections` 报成功但没元素 | 它不校验 FE 名称，未知名字静默回落 RBE2 | 看元素计数，不看返回值 |

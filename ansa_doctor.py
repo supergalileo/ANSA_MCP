@@ -248,11 +248,15 @@ def check_python():
         info["mcp"] = getattr(mcp, "__version__", "installed")
     except ImportError:
         info["mcp"] = None
-    try:
-        import mcp.server.fastmcp  # noqa: F401
-        info["fastmcp"] = True
-    except ImportError:
-        info["fastmcp"] = False
+    info["server_api"] = ""
+    for module, label in (("mcp.server.fastmcp", "1.x FastMCP"),
+                          ("mcp.server.mcpserver", "2.x MCPServer")):
+        try:
+            __import__(module)
+        except ImportError:
+            continue
+        info["server_api"] = label
+        break
     return info
 
 
@@ -311,7 +315,8 @@ def _print_report(result):
     print("python      %s (%s)" % (result["python"]["executable"],
                                    result["python"]["version"]))
     print("mcp         %s" % (result["python"]["mcp"] or "NOT INSTALLED  ->  pip install -r requirements.txt"))
-    print("fastmcp     %s" % ("ok" if result["python"].get("fastmcp") else "missing"))
+    api = result["python"].get("server_api") or ""
+    print("server API  %s" % (api or "MISSING (needs mcp 1.x or 2.x)"))
 
     installs = result["installations"]
     print("\nANSA installs found: %d" % len(installs))
