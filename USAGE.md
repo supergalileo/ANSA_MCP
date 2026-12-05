@@ -38,6 +38,21 @@
 
 ## 2. 装 MCP 服务
 
+### 2.0 不知道 ANSA 装在哪：先跑 doctor
+
+```bash
+python ansa_doctor.py              # 人类可读报告 + 可粘贴配置
+python ansa_doctor.py --json       # 机器可读
+python ansa_doctor.py --local-only --root D:\Programs   # 只扫指定目录
+```
+
+它按 `ANSA_HOME` → 注册表 `BETA_CAE_Systems` → `PATH` → 常见安装目录的顺序找
+`ansa64.bat`，列出所有版本（新版本在前，缺 `ansa64.bat` 的标 BAD），再检查
+`mcp.json` 里的 `ansa` 条目：命令、脚本路径、`ANSA_HOME` 是否有效。
+退出码 0 = 可直接用；1 = 找到 ANSA 但配置要改；2 = 没找到 ANSA。
+
+它只读不写，不会改你的配置——打印出的片段要你自己粘。
+
 ### 2.1 建虚拟环境
 
 ```bat
@@ -87,6 +102,28 @@ python tools\switch_ansa.py 2          # 或按列表里的序号
 
 它只改 `ansa` 服务的 `ANSA_HOME`，其他配置一律保留。用 Claude Code / Cursor 的得手动改
 各自配置文件。改完**必须重开 MCP 会话**。
+
+### 2.5 以包的形式安装（可选）
+
+```bash
+pip install .                       # 在 clone 目录里
+ansa-mcp-doctor                    # 控制台脚本
+ansa-mcp                           # 启动 stdio 服务
+```
+
+或直接从 Git 跑（不落地安装）：
+
+```bash
+uvx --from git+https://github.com/supergalileo/ANSA_MCP ansa-mcp-doctor
+```
+
+包安装只带 Python 模块，**不带 6 MB 的 API 索引**（`tools/ansa_api_index.json`），
+所以 `ansa_api_search` 会没有数据。用环境变量指回 clone 里的那份，或重建：
+
+```bash
+set ANSA_API_INDEX=D:\path\to\ANSA_MCP\tools\ansa_api_index.json
+python tools\build_api_index.py
+```
 
 ---
 

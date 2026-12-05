@@ -7,6 +7,23 @@ README / USAGE 不再各自写版本号，改动到这里就同步。
 
 ## 2026-12-05
 
+### 新增：安装诊断、可安装包、离线 CI、英文 README
+
+对外部用户而言，最贵的一步从来不是功能，是"装不上"。这一版补齐这一层：
+
+- `ansa_doctor.py`（新）：按 `ANSA_HOME` → 注册表 `BETA_CAE_Systems` → `PATH` → 常见安装目录
+  找 `ansa64.bat`，列出本机所有版本（可用在前，缺 bat 的标 BAD），再校验 `mcp.json` 里的
+  `ansa` 条目（命令、脚本路径、`ANSA_HOME`），最后打印可直接粘贴的配置片段。
+  退出码 0/1/2 = 可用 / 配置要改 / 没找到。只读，不改配置。
+  本机实测：识别 24.1.2 与 23.0.0 两套安装，当前配置判为 coherent。
+- `pyproject.toml`（新）：`pip install .` 或 `uvx --from git+…` 可装，控制台脚本
+  `ansa-mcp` / `ansa-mcp-doctor`。包安装不带 6 MB 的 API 索引，用 `ANSA_API_INDEX` 指回仓库。
+- `.github/workflows/offline-tests.yml`（新）：Python 3.10/3.11/3.13 跑
+  ledger 47 / checks 25 / baseline 7 / doctor 16 / MCP 契约 / 技能 49 项，不启动 ANSA。
+- `README.en.md`（新）：英文版（What it does / Architecture / 22 tools / 4 skills /
+  Install 3 steps / Evidence / Known limits），中文 README 顶部加语言切换。
+- `tests/README.md`：补 doctor 与技能套件，注明 CI 只跑离线部分。
+
 ### 新增：导出自证、材料回读、失败件不丢
 
 三件事都是同一个洞：`measure()` 读的是 ANSA 内存里的模型，求解器读的是导出的

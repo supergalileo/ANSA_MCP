@@ -1,5 +1,7 @@
 # ANSA MCP + Agent Skills
 
+中文 · [English](README.en.md)
+
 用 MCP 客户端（WorkBuddy / Claude Code / Cursor / Codex）直接驱动 **BETA CAE ANSA** 干活：
 查模型、划网格、抽中面、赋厚度、截图、导出求解器文件、执行任意 ANSA Python。
 
@@ -26,6 +28,7 @@
 | 路径 | 内容 |
 |---|---|
 | `ansa_mcp_server.py` | FastMCP 服务，22 个工具 |
+| `ansa_doctor.py` | 环境诊断：扫注册表/安装目录/PATH，列多版本，查 `mcp.json` 条目，打印可粘贴配置 |
 | `ansa_checks.py` | 快照/差异/自检三项检查的注入代码 |
 | `ansa_iap.py` | IAP 协议实现（重写了官方参考实现） |
 | `ansa_ledger.py` | 写操作幂等台账 |
@@ -99,6 +102,15 @@ ANSA 官方参考实现（`<ANSA>/scripts/RemoteControl/`）有三个问题，�
 ```bash
 pip install -r requirements.txt
 ```
+
+不知道 ANSA 装在哪、或者配置里的路径已经失效，先跑诊断——它会扫注册表、常见安装目录和 PATH，
+列出本机所有 ANSA 版本，检查 `mcp.json` 里的 `ansa` 条目，并直接打印可粘贴的配置片段：
+
+```bash
+python ansa_doctor.py
+```
+
+退出码：0 = 可用；1 = 找到 ANSA 但配置要修；2 = 没找到 ANSA。
 
 写入 MCP 客户端配置（WorkBuddy 是 `~/.workbuddy/mcp.json`）：
 

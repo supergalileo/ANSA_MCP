@@ -7,6 +7,7 @@ run casually; the rest start ANSA and consume a licence.
 |---|---|---|---|
 | `test_ledger.py` | no | <1 s | idempotency ledger, OUTCOME_UNKNOWN / PARTIAL / MCP_PRECONDITION classification, strict booleans, evidence formatting (47 checks) |
 | `test_checks.py` | no | <1 s | snapshot/diff/verify generated-script contract: parses, ends with an expression, 3D area formula, no stray `%` (25 checks) |
+| `test_doctor.py` | no | <1 s | install discovery (env / registry / PATH / roots), version ordering, `mcp.json` entry validation, paste-ready snippet (16 checks) |
 | `test_mcp.py` | no | ~3 s | MCP stdio handshake, tool list, a read-only tool call |
 | `test_baseline.py` | no | <1 s | executable baselines: `baselines/midsurface_540.json` (doc-derived, 7 checks) and `baselines/gemo_95.json` (measured here, 10 checks). Part/shell counts, Casting passes, hardware breakdown, PSHELL thickness read from the delivered decks, shared-output gates; `--selftest` (18 checks) proves the gates fire on drift |
 | `test_server.py` | yes, batch | ~20 s | real meshing session: operation-id replay, entity-count delta, overwrite guards (8 assertions) |
@@ -18,6 +19,8 @@ Run from the repository root with the interpreter that has `mcp` installed:
 
 ```bash
 python tests/test_ledger.py          # offline, no licence
+python tests/test_checks.py          # offline, no licence
+python tests/test_doctor.py          # offline, no licence
 python tests/test_mcp.py             # stdio contract, no licence
 python tests/test_baseline.py        # baseline file sanity; add --selftest or an out_dir
 python tests/test_baseline.py --baseline tests/baselines/gemo_95.json out/gemo_run2 --casting out/gemo_cast3
@@ -28,12 +31,25 @@ python tests/manual/gui_regression.py gui
 python tests/manual/step_pipeline.py path/to/model.step
 ```
 
+The meshing skill ships its own offline suites (49 checks, no ANSA, no licence):
+
+```bash
+python skills/ansa-midsurface-mesh/tests/test_nas_checks.py
+python skills/ansa-midsurface-mesh/tests/test_material_binding.py
+python skills/ansa-midsurface-mesh/tests/test_delivery_io.py
+python skills/ansa-midsurface-mesh/tests/test_process_part_glue.py
+```
+
 `test_gui_tools.py` needs `ANSA_HOME` set, and it launches its own instance:
 IAP accepts a single client, so it cannot share the connection the MCP server
 already holds to a running session.
 
 `test_ledger.py` and `test_server.py` print `N passed, M failed` and exit
 non-zero on failure, so they work in CI without pytest.
+
+`.github/workflows/offline-tests.yml` runs the offline subset above on Python
+3.10 / 3.11 / 3.13 for every push and pull request; ANSA-dependent tests stay
+manual by design.
 
 ## Measured baselines
 
