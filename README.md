@@ -335,12 +335,15 @@ RESULT = run({
 用法（在 `ansa_run_python` 里执行）：
 
 ```python
-# 单件：判定 → 修复 → Skin 抽中面 → property 命名 → 划网格 → 存 .ansa + .nas
+# 单件：判定 → 修复 → Skin 抽中面 → property 命名 → 划网格 → 绑材料 → 导出并回读
 PARAMS = {
     "catpart": r"D:/proj/B####_A##########.CATPart",
     "engine": "mesh",                       # "mesh" | "batchmesh"
     "mpar": r"D:/proj/5MM.ansa_mpar",
     "qual": r"D:/proj/5MM.ansa_qual",
+    "out_dir": r"D:/out",                   # _failed/ 落在哪里
+    "min_edge_mm": 2.5, "max_edge_mm": 7.5, # 导出门禁，0 = 不查
+    "material_map": r"D:/proj/materials.json",
     "save": r"D:/out/A##########.ansa",
     "nas": r"D:/out/A##########.nas",
 }
@@ -348,14 +351,32 @@ exec(open(r"<skill>/scripts/process_part.py", encoding="utf-8").read(), globals(
 RESULT
 ```
 
-单件流程五步：
+单件流程七步：
 
 1. `base.DetectSolidDescription(estimate_thickness=True)` 一次调用同时给出**钣金判定**和壁厚估计；
    面积占比 <50% 或主导厚度 >4 mm 判为非钣金，直接跳过（返回 `-1.0` 表示估计失败，此时仍尝试抽中面）。
 2. `base.Skin` 抽中面；抽不出时依次做 `CheckAndFixGeometry` → `RebuildTopology` 两级修复再试。
 3. property 按编号重命名：原始几何 `A##########_origin`，中面 `A##########_T171`（厚度 ×100 四舍五入）。
 4. `mesh.Mesh` 或 Batch Mesh 划网格，由 `.ansa_mpar` + `.ansa_qual` 驱动。
-5. 存 `.ansa`（原始几何 + 中面 + 网格）并导出 `.nas`（材料卡 `DEFINED=YES`，否则 MAT1 会被静默丢掉）。
+5. **绑项目材料**：按件号把 E/NU/RHO 写进 PSHELL 已指向的那个 MAT1，清掉会压过 NU 的 G，
+   写完立即回读。材料表里没有该件号就拒跑，不回退到 CATPart 导入占位值。
+6. **两阶段发布**：先写 `A001.__stage_<run>.ansa/.nas`，门禁过了才 `os.replace` 到正式路径。
+7. **导出后回读**：`nas_checks.py` 解析导出的 deck——壳单元存在、PSHELL/GRID 引用齐全、
+   每个 PSHELL 的 MID 收敛到同一个 MAT1、T 为正、无零面积/折皱单元、边长在上下限内、连通块数合规。
+   任一不过 → `status = verify_failed`，产物移到 `<out>/_failed/`，正式路径一个字节都不动。
+
+材料表（`materials.json`）格式：
+
+```json
+{
+  "by_part_code": {
+    "A0071800068": {"name": "DP780", "E": 210000, "NU": 0.29, "RHO": 7.85e-9,
+                     "source": "materials.json#A0071800068"}
+  }
+}
+```
+
+`E/NU/RHO` 用模型原始单位，不做换算。同一份表也可以直接以 `PARAMS["materials"]` 传字典。
 
 ```python
 # 批量：一个目录几百件，断点续跑
@@ -366,6 +387,8 @@ PARAMS = {
     "mpar": r"D:/proj/5MM.ansa_mpar",
     "qual": r"D:/proj/5MM.ansa_qual",
     "nas": True,
+    "min_edge_mm": 2.5, "max_edge_mm": 7.5,
+    "material_map": r"D:/proj/materials.json",
     "limit": 25,          # 本次最多处理 25 件，0 = 不限
     "resume": True,       # 按 _progress.jsonl 续跑
 }

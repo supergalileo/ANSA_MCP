@@ -178,6 +178,11 @@ RESULT
 
 看三个数：`shells`、`thickness`、`edge_p50`。`edge_p50` 对不上目标尺寸说明 mpar 没生效。
 
+要交付就再给三组参数：`out_dir`（失败件落在 `<out>/_failed/`）、
+`min_edge_mm` / `max_edge_mm`（边长门禁）、`material_map`（件号 → E/NU/RHO）。
+给了材料表，脚本会先把材料写进 MAT1 再导出，导出后回读比对；表里没有该件号直接拒跑。
+详见该技能 `SKILL.md` 的 0g 节。
+
 批量（几十件走单会话 `process_folder.py`，几百件走 `parallel_batch.py` 多进程），
 交付表用 `make_summary.py`，详见该技能 `SKILL.md`。
 
@@ -291,6 +296,15 @@ RESULT = run({
 ```
 
 前四条不占 license，装完先跑它们。后两条各自启动一个实例，跑完自动退出。
+
+中面技能的四个离线套件（49 项，纯标准库，不启动 ANSA）：
+
+```bash
+python skills\ansa-midsurface-mesh\tests\test_nas_checks.py
+python skills\ansa-midsurface-mesh\tests\test_material_binding.py
+python skills\ansa-midsurface-mesh\tests\test_delivery_io.py
+python skills\ansa-midsurface-mesh\tests\test_process_part_glue.py
+```
 
 ---
 

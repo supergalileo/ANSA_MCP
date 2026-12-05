@@ -7,6 +7,33 @@ README / USAGE 不再各自写版本号，改动到这里就同步。
 
 ## 2026-12-05
 
+### 新增：导出自证、材料回读、失败件不丢
+
+三件事都是同一个洞：`measure()` 读的是 ANSA 内存里的模型，求解器读的是导出的
+`.nas`，两者可以不一致，而在此之前没有任何一步验证导出物。
+
+- `scripts/nas_checks.py`（新）：纯标准库解析 deck（小字段/大字段/逗号自由字段），
+  检查壳单元、PSHELL/GRID 引用、MID→MAT1 闭环且只认一个材料、T 为正、零面积、
+  折皱四边形、边长上下限、连通块数、未引用节点；返回 failures/notes/mesh 三份事实。
+  可单独跑：`python scripts/nas_checks.py a.nas --min-edge 2.5 --max-edge 7.5`。
+- `scripts/material_binding.py`（新）：按件号把 E/NU/RHO 写进 PSHELL 已指向的 MAT1，
+  清掉会压过 NU 的 G，写完在 ANSA 里回读；PSHELL 引用 0 个或多个 MAT1 时直接拒；
+  材料表里没有该件号就拒跑，不回退 CATPart 导入占位值（B004 实测 NU 0.30 vs 0.29 就是这个坑）。
+- `scripts/delivery_io.py`（新）：所有写出先落 `A001.__stage_<run>.ansa/.nas`，
+  门禁通过才 `os.replace` 到正式路径；失败产物移入 `<out>/_failed/` 并带唯一后缀，
+  已存在的交付文件一个字节都不动。空文件拒绝发布。
+- `process_part.py`：接上三者。门禁不过 → `status = verify_failed`，`log["export_gate"]`
+  记录原因与实测指标；材料/导出异常同样走保留路径，不再留下半成品。
+- `process_folder.py` / `parallel_batch.py`：把 `min_edge_mm` / `max_edge_mm` /
+  `max_components` / `expected_components` / `strict_unused_nodes` /
+  `materials` / `material_map` / `require_materials` 透传到 worker；
+  `verify_failed` 进 PUBLISHED（续跑跳过）与 `redo_failed`（改参数后可重跑）。
+- `make_summary.py`：对每个交付件重跑一次 deck 回读（`--min-edge` / `--max-edge` /
+  `--max-components` / `--strict-unused-nodes` / `--materials`），CSV 增加
+  `边长范围` / `材料` 两列，另出 `_summary_gate.json` 审计记录。
+- 测试：`skills/ansa-midsurface-mesh/tests/` 四套离线用例共 49 项（nas_checks 15、
+  material_binding 17、delivery_io 11、process_part 胶水 6），不启动 ANSA、不占 license。
+
 ### 结构：取消 `MCPandSKILL/` 包装层，内容回到仓库根
 
 - 11-26 那次 `git mv` 把服务端和四个 skill 收进 `MCPandSKILL/`，本意是「单仓即分发包」。

@@ -209,10 +209,17 @@ Skin, name properties, mesh, save - and returns one `RESULT`:
 PARAMS = {"catpart": r"D:/proj/B####_A##########.CATPart", "engine": "mesh",
           "mpar": r"D:/proj/5MM.ansa_mpar", "qual": r"D:/proj/5MM.ansa_qual",
           "max_thickness": 6.0, "hardware_area": 4000.0,
+          "out_dir": r"D:/out", "min_edge_mm": 2.5, "max_edge_mm": 7.5,
+          "material_map": r"D:/proj/materials.json",
           "save": r"D:/out/A##########.ansa", "nas": r"D:/out/A##########.nas"}
 exec(open(r"<skill>/scripts/process_part.py", encoding="utf-8").read(), globals())
 RESULT
 ```
+
+`out_dir` decides where `_failed/` goes; `min_edge_mm` / `max_edge_mm` /
+`max_components` / `expected_components` / `strict_unused_nodes` are the export
+gates; `materials` (inline dict) or `material_map` (JSON) supplies the project
+material. See 0g for what each one does.
 
 `scripts/process_folder.py` walks a folder, chunks the run with `limit`, resumes  
 from `_progress.jsonl`, and returns `RESULT["summary"]` with `by_status` and  
@@ -446,23 +453,62 @@ a 4-block crash box the blocks were 60 000-341 000 mm2 walls (inner wall, outer
 wall, bulkheads), which is a normal automotive body part, while the same scan found **three  
 2-16 element islands** elsewhere that really were debris.
 
-### 0g. Exporting the deck
+`scripts/make_summary.py` repeats the gates on the delivered files, not on the
+in-memory record: `--min-edge` / `--max-edge` / `--max-components` /
+`--strict-unused-nodes` / `--materials` read each `.nas` back, put the reasons in
+`校验`, add `边长范围` and `材料` columns, and write `_summary_gate.json` for the
+audit trail. A row can say `done` and still fail here - that is the point.
+
+### 0g. Export, then read the deck back
 
 `base.OutputNastran(filename=...)` writes `MAT1` **only when the material's  
 `DEFINED` flag is `YES`**, and a CATPart import creates a placeholder with  
 `DEFINED = NO` - the deck then carries `PSHELL` pointing at `MID 1` with no `MAT1`  
-and nothing warns.
-
-```python
-for m in base.CollectEntities(deck, None, "__MATERIALS__"):
-    base.SetEntityCardValues(deck, m, {"DEFINED": "YES"})
-base.SaveAs(ansa)
-base.OutputNastran(filename=nas)
-```
+and nothing warns. `process_part.py` flips the flag before exporting.
 
 Check `grep '^MAT1' file.nas`, not the return code. Creating a fresh MAT1 and  
 pointing `PSHELL.MID1` at it does not help: a new entity has the same  
 `DEFINED = NO`.
+
+**Project material.** Give the part its material values and they are written into
+the MAT1 the PSHELL already points at, then read back inside ANSA:
+
+```python
+PARAMS["materials"] = {"A0071800068": {"name": "DP780", "E": 210000,
+                                       "NU": 0.29, "RHO": 7.85e-9}}
+# or the same map in a file:
+PARAMS["material_map"] = r"D:/proj/materials.json"
+```
+
+A part with no entry is **not exported** (`require_materials` makes that an
+error instead of a silent skip). There is no fallback to the import placeholder -
+that is exactly the bug this closes: on the B004 pilot the placeholder carried
+`NU = 0.30` where the material sheet said `0.29`. The binder also refuses a part
+whose PSHELL references zero or several MAT1 entities, clears the redundant `G`
+(otherwise it overrides E/NU in some solvers), and reads `E/NU/RHO/Name` back.
+
+**Read the file the solver will read.** `scripts/nas_checks.py` parses the
+exported deck with the standard library only:
+
+```
+python scripts/nas_checks.py out/A001.nas --min-edge 2.5 --max-edge 7.5
+```
+
+It fails on: no shells, a shell pointing at a missing PSHELL or GRID, a PSHELL
+MID that does not resolve to MAT1, more than one referenced MAT1, `T` not finite
+or not positive, zero-area or folded shells, edges outside the two gates, and
+component count above `--max-components`. It notes (does not fail): unused
+nodes, component sizes, PSHELLs still on the 1.0 placeholder.
+
+`process_part.py` runs that gate automatically on every export. A failure sets
+`status = verify_failed`, moves the artifacts into `<out>/_failed/`, and leaves
+the delivery path untouched.
+
+**Publish, do not overwrite.** Saves and exports are written to
+`A001.__stage_<run>.ansa` / `.nas` first and moved into place with `os.replace`
+only after the gate passes (`scripts/delivery_io.py`). A crashed or rejected run
+can therefore neither leave a half-written deck where the solver expects a
+finished one, nor replace a good deck from an earlier run.
 
 ### 0h. Sort the output before handing it over
 
@@ -617,6 +663,18 @@ Say that parts are meshed independently and therefore share no nodes.
   by `casting_midsurf.py --casting autosurf`, kept for the ad-hoc single part.
 - `scripts/inspect_model.py` - read-only survey: entity counts, per-part bbox and  
   area, property thickness, deck verdict.
+- `scripts/nas_checks.py` - **the export gate**: parse the `.nas` back with the
+  standard library and prove shells, property/node references, one material per
+  PSHELL, thickness, edge gates and component count. Runs inside
+  `process_part.py`, per deck in `make_summary.py`, or standalone on a file.
+- `scripts/material_binding.py` - project material -> the MAT1 the part already
+  points at, with read-back and no fallback to the import placeholder.
+- `scripts/delivery_io.py` - staging names, atomic publish, and `_failed/`
+  preservation: a rejected run never overwrites a good deck.
+- `tests/` - four offline suites (49 checks): `test_nas_checks.py`,
+  `test_material_binding.py`, `test_delivery_io.py`,
+  `test_process_part_glue.py`. No ANSA, no licence:
+  `python skills/ansa-midsurface-mesh/tests/test_nas_checks.py`
 - `references/ansa-api-verified.md` - exact signatures, versions, negative results.
 - `references/step-splitting.md` - the measurements behind *One file, many
   parts*: entity counts, the 7 800-face verification, the three in-degree-0
