@@ -245,9 +245,14 @@ def check_python():
             "version": "%d.%d.%d" % sys.version_info[:3]}
     try:
         import mcp  # noqa: F401
-        info["mcp"] = getattr(mcp, "__version__", "installed")
     except ImportError:
         info["mcp"] = None
+    else:
+        try:
+            from importlib.metadata import version
+            info["mcp"] = version("mcp")
+        except Exception:
+            info["mcp"] = "installed"
     info["server_api"] = ""
     for module, label in (("mcp.server.fastmcp", "1.x FastMCP"),
                           ("mcp.server.mcpserver", "2.x MCPServer")):
