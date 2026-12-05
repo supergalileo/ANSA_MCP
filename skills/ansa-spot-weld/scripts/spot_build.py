@@ -12,6 +12,8 @@
         "n_max":      5,                              # highest layer count tried
         "limit":      0,
         "settings":   {},                             # extra pattern defaults
+        "group_parts": True,                          # one PSOLID + one part per layer count
+        "group_prefix": "SPOT_WELD",
         "weld_material": {"name": "steel", "E": 210000.0, "NU": 0.3, "RHO": 7.85e-9},
         "export_nas": r"D:/case/spot_welded.nas",
         "out_json":   r"D:/case/_spot_build.json",
@@ -394,6 +396,129 @@ def apply_weld_material(spec, before_ids):
             "field": label, "values": _read_mat(mat)}
 
 
+
+
+def _entities_by_part(kinds=("SOLID", "RBE3")):
+    """{part id: [entities]} for the FE the weld pass just created.
+
+    ANSA puts every realised spot in its own container part `CNCTN_PSW` whose id
+    equals the connection id - so the connection id *is* the address of its
+    elements. `CollectEntities(deck, None, "CNCTN_PSW")` answers 0 and
+    `GetEntity(deck, "CNCTN_PSW", id)` answers None, so the only reliable route is
+    `GetEntityPart(element)` walked once over each element type.
+    """
+    out = {}
+    for kind in kinds:
+        for el in base.CollectEntities(DECK, None, kind):
+            part = None
+            try:
+                part = base.GetEntityPart(el)
+            except Exception:  # noqa: BLE001
+                continue
+            pid = getattr(part, "_id", None)
+            if pid is None:
+                continue
+            out.setdefault(pid, {"SOLID": [], "RBE3": [],
+                                 "name": getattr(part, "_name", "")})[kind].append(el)
+    return out
+
+
+def group_by_layer(kept, params, spec):
+    """One PSOLID and one ANSAPART per layer count: 2T, 3T, 4T, 5T.
+
+    A spot weld stack is not one thing: a 3T joint is two bricks and three
+    spiders, and leaving them all under one property makes the deck impossible to
+    audit per joint type (and impossible to switch off a 4T pass on its own).
+    Each group gets `<prefix>_<n>T` for both the property and the part, both
+    pointing at the same steel material.
+
+    The move is exact, not by distance: `GetEntityPart(solid)._id` equals the
+    connection id, so every element is attributed to the spot that produced it.
+    """
+    if not params.get("group_parts", True) or not kept:
+        return {}
+    prefix = params.get("group_prefix") or "SPOT_WELD"
+    by_part = _entities_by_part()
+    mat, mat_created = ensure_material(spec)
+
+    groups = {}
+    for n in sorted({s["ansa_n"] for s, _ in kept}):
+        name = "%s_%dT" % (prefix, n)
+        prop = base.CreateEntity(DECK, "PSOLID", {"Name": name})
+        part = base.CreateEntity(DECK, "ANSAPART", {"Name": name})
+        groups[n] = {"name": name, "psolid": None if prop is None else prop._id,
+                     "part": None if part is None else part._id,
+                     "prop": prop, "part_ent": part, "solids": [], "rbe3": [],
+                     "spots": 0}
+        if prop is not None and mat is not None:
+            _assign_material(prop, mat._id)
+        if part is not None:
+            try:
+                base.SetEntityCardValues(DECK, part, {"Name": name})
+            except Exception:  # noqa: BLE001
+                pass
+
+    missing, wrong = 0, []
+    for s, _ in kept:
+        g = groups.get(s["ansa_n"])
+        if g is None:
+            continue
+        g["spots"] += 1
+        own = by_part.get(s.get("conn_id"))
+        if not own:
+            missing += 1
+            continue
+        solids, spiders = own["SOLID"], own["RBE3"]
+        expect = max(0, s["ansa_n"] - 1)
+        if len(solids) != expect:
+            wrong.append({"conn": s.get("conn_id"), "layers": s["ansa_n"],
+                          "expected_bricks": expect, "found": len(solids)})
+        if g["prop"] is not None:
+            for el in solids:
+                try:
+                    base.SetEntityCardValues(DECK, el, {"PID": g["prop"]._id})
+                except Exception:  # noqa: BLE001
+                    pass
+        g["solids"].extend(solids)
+        g["rbe3"].extend(spiders)
+
+    report = {"prefix": prefix, "material": None if mat is None else mat._id,
+              "material_created": mat_created, "groups": {}, "spots_without_fe": missing,
+              "brick_count_mismatch": wrong[:50],
+              "brick_count_mismatch_total": len(wrong)}
+    for n, g in groups.items():
+        moved = 0
+        if g["part_ent"] is not None:
+            for ents in (g["solids"], g["rbe3"]):
+                if ents:
+                    try:
+                        base.AddToModelContainer(g["part_ent"], ents)
+                        moved += len(ents)
+                    except Exception as exc:  # noqa: BLE001
+                        print("  ! move to %s failed: %s" % (g["name"], exc))
+        report["groups"]["%dT" % n] = {"name": g["name"], "spots": g["spots"],
+                                       "bricks": len(g["solids"]),
+                                       "rbe3": len(g["rbe3"]), "moved": moved,
+                                       "psolid": g["psolid"], "part": g["part"]}
+        print("  %-12s %4d spots  %4d bricks  %5d rbe3  psolid %s part %s"
+              % (g["name"], g["spots"], len(g["solids"]), len(g["rbe3"]),
+                 g["psolid"], g["part"]))
+
+    # the ANSA-created property is empty now; leaving it exports a PSOLID with no
+    # elements, which reads like a weld that produced nothing
+    for p in base.CollectEntities(DECK, None, "PSOLID"):
+        if p._id in {g["psolid"] for g in groups.values()}:
+            continue
+        if not base.CollectEntities(DECK, p, "SOLID"):
+            pid = p._id
+            try:
+                base.DeleteEntity(p)
+                report.setdefault("deleted_empty_psolid", []).append(pid)
+            except Exception:  # noqa: BLE001
+                pass
+    return report
+
+
 def count_type(t):
     try:
         return len(base.CollectEntities(DECK, None, t))
@@ -538,6 +663,7 @@ def run(params):
                                     params.get("settings") or {},
                                     params.get("fallback_rep", "RBE2"),
                                     weld_mat)
+        report["groups"] = group_by_layer(kept, params, weld_mat)
         grids, free = free_grids()
         report["GRID"] = grids
         report["GRID_free"] = free

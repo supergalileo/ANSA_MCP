@@ -136,6 +136,40 @@ Values: `E 210000`, `NU 0.3`, `RHO 7.85e-9`, emitted in Nastran 8-column compact
 form (`7.85-9`), matching what ANSA itself writes. `G` is left blank so `NU`
 governs.
 
+## Grouping: one property and one part per layer count
+
+A realised spot does not live in a normal `ANSAPART`. It gets its own container
+part of type `CNCTN_PSW` **whose id equals the connection id** (verified: solid
+part 100000 ↔ connection 100000), holding that spot's bricks and spiders.
+
+That mapping is the only reliable address, because:
+
+| attempt | result |
+|---|---|
+| `CollectEntities(deck, None, "CNCTN_PSW")` | **0** - the type is not collectable by name |
+| `GetEntity(deck, "CNCTN_PSW", 100000)` | **None** |
+| `GetEntityPart(solid)._id` | 100000 - works, so elements are grouped by walking `GetEntityPart` |
+
+`connections.GetFirstFeRep(conn)` returns **one RBE3**, not the element list, so
+it cannot be used to collect a spot's bricks.
+
+`base.CreateEntity(deck, "PSOLID" / "ANSAPART", {"Name": ...})` works, and
+`AddToModelContainer(part, entities)` moves elements into it. After regrouping,
+the span-created `PSOLID` has no solids left and is deleted - otherwise the deck
+carries a property with no elements, which reads like a weld that produced
+nothing.
+
+Measured on the 8-part sample:
+
+| group | spots | bricks | RBE3 | expected bricks |
+|---|---|---|---|---|
+| `SPOT_WELD_2T` | 99 | 97 | 776 | 1 each |
+| `SPOT_WELD_3T` | 117 | 222 | 1 332 | 2 each |
+| `SPOT_WELD_4T` | 7 | 21 | 112 | 3 each |
+
+`brick_count_mismatch_total = 0` over every realised spot; the 8 spots that got
+no FE are counted separately and the 2T deficit (97 vs 99) is exactly those.
+
 `OutputNastran(path)` takes the **filename only**; passing `(deck, path)` raises
 `TypeError: argument 1 must be str, not int`.
 

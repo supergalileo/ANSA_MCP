@@ -351,5 +351,138 @@ class TestWeldMaterial(unittest.TestCase):
             self.assertIn("500000", fh.read())
 
 
+class FeEntity:
+    def __init__(self, eid, kind, part_id):
+        self._id = eid
+        self.kind = kind
+        self.part_id = part_id
+        self.values = {}
+
+
+class PartEntity:
+    def __init__(self, eid, name):
+        self._id = eid
+        self._name = name
+
+
+class GroupBase(FakeMatBase):
+    """Fake base that can create parts/properties and move elements between them."""
+
+    def __init__(self, solids=(), rbe3=(), existing=()):
+        FakeMatBase.__init__(self, existing=existing)
+        self.solids = list(solids)
+        self.rbe3 = list(rbe3)
+        self.parts = {}
+        self.members = {}
+        self.deleted = []
+        self.part_next = 900
+
+    def CollectEntities(self, deck, parent, kind):
+        if kind == "SOLID":
+            return list(self.solids)
+        if kind == "RBE3":
+            return list(self.rbe3)
+        if kind == "PSOLID":
+            return list(self.solids_props()) if hasattr(self, "solids_props") else []
+        if parent is not None and hasattr(parent, "_id"):
+            return [e for e in self.members.get(parent._id, ()) if e.kind == kind]
+        return FakeMatBase.CollectEntities(self, deck, parent, kind)
+
+    def CreateEntity(self, deck, kind, values=None):
+        values = values or {}
+        if kind == "ANSAPART":
+            self.part_next += 1
+            p = PartEntity(self.part_next, values.get("Name", ""))
+            self.parts[p._id] = p
+            self.members[p._id] = []
+            return p
+        if kind == "PSOLID":
+            self.next_id += 1
+            prop = PartEntity(self.next_id, values.get("Name", ""))
+            prop.values = {}
+            self.__dict__.setdefault("props", []).append(prop)
+            return prop
+        return FakeMatBase.CreateEntity(self, deck, kind)
+
+    def GetEntityPart(self, el):
+        return self.parts.get(el.part_id)
+
+    def AddToModelContainer(self, container, entities, **kw):
+        for el in entities:
+            self.members.setdefault(container._id, []).append(el)
+            self.members[el.part_id] = [x for x in self.members.get(el.part_id, ())
+                                        if x is not el]
+            el.part_id = container._id
+        return None
+
+    def DeleteEntity(self, ent):
+        self.deleted.append(ent._id)
+        return True
+
+
+class TestGroupByLayer(unittest.TestCase):
+    def build(self, solids_per_conn, rbe3_per_conn):
+        solids, rbe3 = [], []
+        eid = 5000
+        for conn, n in solids_per_conn.items():
+            for _ in range(n):
+                solids.append(FeEntity(eid, "SOLID", conn))
+                eid += 1
+        for conn, n in rbe3_per_conn.items():
+            for _ in range(n):
+                rbe3.append(FeEntity(eid, "RBE3", conn))
+                eid += 1
+        base = GroupBase(solids=solids, rbe3=rbe3, existing=[(1, "stale")])
+        # ANSA gives every realised spot a CNCTN_PSW part whose id is the conn id
+        for conn in set(solids_per_conn) | set(rbe3_per_conn):
+            base.parts[conn] = PartEntity(conn, "CNCTN_PSW")
+        ns = load(FakeConnections({}), params={"nas_dir": "x", "spots_json": "y",
+                                               "probe_xml": "z"}, autorun=False)
+        ns["base"] = base
+        return ns, base, solids
+
+    def kept(self, entries):
+        return [({"ansa_n": n, "conn_id": conn, "center": [0, 0, 0]}, None)
+                for conn, n in entries.items()]
+
+    def test_one_property_and_part_per_layer(self):
+        # conn 100 -> 2T (1 brick), conn 101 -> 3T (2 bricks)
+        ns, base, solids = self.build({100: 1, 101: 2}, {100: 2, 101: 3})
+        r = ns["group_by_layer"](self.kept({100: 2, 101: 3}),
+                                 {"group_parts": True, "group_prefix": "SPOT_WELD"},
+                                 ns["STEEL"])
+        self.assertEqual(sorted(r["groups"]), ["2T", "3T"])
+        self.assertEqual(r["groups"]["2T"]["bricks"], 1)
+        self.assertEqual(r["groups"]["3T"]["bricks"], 2)
+        self.assertEqual(r["brick_count_mismatch_total"], 0)
+        # the 3T brick was re-pointed at the 3T property
+        self.assertEqual(solids[1].values["PID"], r["groups"]["3T"]["psolid"])
+        # and both bricks now sit in the 3T part
+        part = r["groups"]["3T"]["part"]
+        self.assertEqual(len([e for e in base.members[part] if e.kind == "SOLID"]), 2)
+
+    def test_spot_without_elements_is_counted_not_invented(self):
+        ns, base, _ = self.build({100: 1}, {100: 2})
+        r = ns["group_by_layer"](self.kept({100: 2, 999: 2}),
+                                 {"group_parts": True}, ns["STEEL"])
+        self.assertEqual(r["spots_without_fe"], 1)
+        self.assertEqual(r["groups"]["2T"]["spots"], 2)
+        self.assertEqual(r["groups"]["2T"]["bricks"], 1)
+
+    def test_wrong_brick_count_is_reported_not_hidden(self):
+        ns, base, _ = self.build({100: 1}, {100: 2})   # 3T spot that got 1 brick
+        r = ns["group_by_layer"](self.kept({100: 3}),
+                                 {"group_parts": True}, ns["STEEL"])
+        self.assertEqual(r["brick_count_mismatch_total"], 1)
+        self.assertEqual(r["brick_count_mismatch"][0]["expected_bricks"], 2)
+        self.assertEqual(r["brick_count_mismatch"][0]["found"], 1)
+
+    def test_can_be_switched_off(self):
+        ns, base, _ = self.build({100: 1}, {100: 2})
+        r = ns["group_by_layer"](self.kept({100: 2}),
+                                 {"group_parts": False}, ns["STEEL"])
+        self.assertEqual(r, {})
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

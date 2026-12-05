@@ -54,6 +54,26 @@ RBE3 43 304、自由节点 0、`PSOLID`→`MAT1` 全闭环。1 068 个点没有�
 **测试**：`skills/ansa-spot-weld/tests/` 三个离线套件 20 项（审计 5、deck 门禁 6、
 降级挂接 9），不启动 ANSA。CI 的离线 job 一并跑。
 
+### 新增：焊点按层数分 PSOLID 与 part
+
+原来所有焊点共用一个 `PSOLID`、各自散落在 `CNCTN_PSW` 容器里，deck 里看不出哪块砖是 2T、
+哪块是 4T。现在每个层数一套：
+
+- `SPOT_WELD_2T` / `_3T` / `_4T` / `_5T`，各建一个 `PSOLID`（都指 steel）和一个 `ANSAPART`；
+- 迁移是**按连接号精确对位**，不靠距离猜：ANSA 给每个焊点一个 `CNCTN_PSW` 容器，
+  **part id 就等于 connection id**（实测 solid part 100000 ↔ conn 100000），
+  用 `GetEntityPart(element)` 逐元素反查，`AddToModelContainer(part, ents)` 搬进去；
+- 每个点搬完校验砖数是否等于 `层数-1`，不一致的逐条列出（本次全量 mismatch = 0）；
+- 原先 realize 自建的那个 `PSOLID` 变空后删掉，否则 deck 里会留一个没有单元的属性。
+
+全量：2T 2 621 点/2 542 砖、3T 1 812/3 404、4T 279/666、5T 9/8，砖数合计 6 620 与 deck 逐位一致；
+RBE3 43 352 全部随点入组。`brick_count_mismatch_total = 0`，`spots_without_fe = 253`
+（正是降 RBE2 的那批）。测试 20 项（新增分组 4 项）。
+
+两条坑：`CollectEntities(deck, None, "CNCTN_PSW")` 返回 0，`GetEntity(deck,"CNCTN_PSW",id)`
+返回 None，只能靠 `GetEntityPart` 反查；`SetEntityCardValues(solid, {"PID": id})` **返回 0 是成功**，
+必须回读 `PID` 确认。
+
 ### 修改：焊点六面体属性统一指到 steel
 
 焊点 `CHEXA` 的 `PSOLID` 之前靠 ANSA 在 realize 时自建材料，导出又把材料丢掉（`PSOLID`

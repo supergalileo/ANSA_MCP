@@ -18,6 +18,9 @@ one RBE3 spider per plate, and an exact part count per spot.
 - **exactly as many parts named as the weld really crosses** — 2 for a 2T, 3 for
   a 3T, 4 for a 4T. Not "at least two"
 - **one `CHEXA` per plate gap**: a 2T weld has 1 brick, a 3T has 2, a 4T has 3
+- **one property and one part per layer count** — `SPOT_WELD_2T`, `SPOT_WELD_3T`,
+  `SPOT_WELD_4T`, each with its own `PSOLID` (all pointing at steel) and its own
+  `ANSAPART`, so a joint type can be audited, switched off or re-meshed on its own
 - **an RBE3 spider on every plate**, so the brick is tied to the plate mesh
   rather than floating
 - **`PSOLID` material present in the exported deck and it is steel** — ANSA
@@ -182,6 +185,8 @@ Blocking gates: `PSOLID` → `MAT1` closure, at least one solid element, every
 | `diameters.default` | **6.0** | nugget diameter written on every spot (`D`) |
 | `use_measured_diameter` | False | True = take the CAD body size (8 mm block) instead |
 | `settings` | `{}` | extra `connections.SetDefault` pairs |
+| `group_parts` | True | one `PSOLID` + one `ANSAPART` per layer count |
+| `group_prefix` | `"SPOT_WELD"` | name prefix: `SPOT_WELD_2T`, `SPOT_WELD_3T`, ... |
 | `weld_material` | `{"name": "steel", "E": 210000, "NU": 0.3, "RHO": 7.85e-9}` | material put on every weld `PSOLID`; the card is created in the model **and** patched into the deck |
 | `export_nas` / `save_ansa` | — | outputs |
 
@@ -219,6 +224,8 @@ Blocking gates: `PSOLID` → `MAT1` closure, at least one solid element, every
 | a ball radius is not a layer count | 11 spots read 4 plates at r = 6 mm while ANSA found 3. Report both numbers rather than silently picking one. |
 | assembling N decks can leave one extra `ANSAPART` | 8 decks produced 9 parts (one empty import container). Count parts from the decks, not from the part list. |
 | the ACA pattern re-meshes locally | the RBE2 fallback grew the sample by 15 shells; ACM alone grew it by 0. Not a defect, but say which pass did it. |
+| `CollectEntities(deck, None, "CNCTN_PSW")` answers 0 | ANSA stores each realised spot in its own container part `CNCTN_PSW` whose **id equals the connection id**, but that type cannot be collected by name and `GetEntity(deck, "CNCTN_PSW", id)` returns `None`. Walk `GetEntityPart(element)` instead. |
+| `SetEntityCardValues(solid, {"PID": id})` returns **0** | 0 is the success code here; the read-back is what proves it. Verify with `GetEntityCardValues(..., ["PID"])`. |
 | the CAD block size is not the nugget diameter | the library stores 8×8×8 mm bodies; writing `D = 8` because "that is what the geometry says" builds a 33 % wider weld than the design. Default is 6 mm and `D` is recorded per spot. |
 | a reference library is bigger than the model | 526 of 5 802 spots had no plate within 6 mm at all; their partners are simply not in the 540-part set. They are not failures of the weld. |
 
@@ -245,6 +252,8 @@ call and also runs ANSA's own connection check (codes `E3881` total thickness,
 | connections kept | each names exactly its measured layer count (2/3/4), read from XML |
 | part count | `ansa_by_layer` sums to `connections_kept` |
 | bricks | `CHEXA` ≈ Σ(gaps) = 1 per 2T, 2 per 3T, 3 per 4T |
+| brick per spot | `groups.brick_count_mismatch_total == 0`: every realised spot owns exactly `n-1` bricks |
+| grouping | one `PSOLID` and one `ANSAPART` per layer count; every `PSOLID` MID resolves to steel |
 | spiders | `RBE3` non-zero; free grids **0** |
 | material | every `PSOLID` MID has a `MAT1`, and the weld one is steel (`report["materials"]` names the spec) |
 | coverage | `with_fe_rep + without_fe_rep = connections_kept`, and `without` = 0 after the fallback |
