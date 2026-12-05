@@ -398,7 +398,7 @@ def apply_weld_material(spec, before_ids):
 
 
 
-def _entities_by_part(kinds=("SOLID", "RBE3")):
+def _entities_by_part(kinds=("SOLID", "RBE3", "RBE2")):
     """{part id: [entities]} for the FE the weld pass just created.
 
     ANSA puts every realised spot in its own container part `CNCTN_PSW` whose id
@@ -418,7 +418,7 @@ def _entities_by_part(kinds=("SOLID", "RBE3")):
             pid = getattr(part, "_id", None)
             if pid is None:
                 continue
-            out.setdefault(pid, {"SOLID": [], "RBE3": [],
+            out.setdefault(pid, {"SOLID": [], "RBE3": [], "RBE2": [],
                                  "name": getattr(part, "_name", "")})[kind].append(el)
     return out
 
@@ -449,7 +449,7 @@ def group_by_layer(kept, params, spec):
         groups[n] = {"name": name, "psolid": None if prop is None else prop._id,
                      "part": None if part is None else part._id,
                      "prop": prop, "part_ent": part, "solids": [], "rbe3": [],
-                     "spots": 0}
+                     "rbe2": [], "spots": 0, "acm_spots": 0, "rbe2_spots": 0}
         if prop is not None and mat is not None:
             _assign_material(prop, mat._id)
         if part is not None:
@@ -469,10 +469,15 @@ def group_by_layer(kept, params, spec):
             missing += 1
             continue
         solids, spiders = own["SOLID"], own["RBE3"]
-        expect = max(0, s["ansa_n"] - 1)
-        if len(solids) != expect:
-            wrong.append({"conn": s.get("conn_id"), "layers": s["ansa_n"],
-                          "expected_bricks": expect, "found": len(solids)})
+        rbe2 = own.get("RBE2", [])
+        if s.get("rep_used") == "RBE2" or (not solids and rbe2):
+            g["rbe2_spots"] += 1           # the ACM pattern refused it; RBE2 is the weld
+        else:
+            g["acm_spots"] += 1
+            expect = max(0, s["ansa_n"] - 1)
+            if len(solids) != expect:
+                wrong.append({"conn": s.get("conn_id"), "layers": s["ansa_n"],
+                              "expected_bricks": expect, "found": len(solids)})
         if g["prop"] is not None:
             for el in solids:
                 try:
@@ -481,6 +486,7 @@ def group_by_layer(kept, params, spec):
                     pass
         g["solids"].extend(solids)
         g["rbe3"].extend(spiders)
+        g["rbe2"].extend(rbe2)
 
     report = {"prefix": prefix, "material": None if mat is None else mat._id,
               "material_created": mat_created, "groups": {}, "spots_without_fe": missing,
@@ -489,7 +495,7 @@ def group_by_layer(kept, params, spec):
     for n, g in groups.items():
         moved = 0
         if g["part_ent"] is not None:
-            for ents in (g["solids"], g["rbe3"]):
+            for ents in (g["solids"], g["rbe3"], g["rbe2"]):
                 if ents:
                     try:
                         base.AddToModelContainer(g["part_ent"], ents)
@@ -497,12 +503,15 @@ def group_by_layer(kept, params, spec):
                     except Exception as exc:  # noqa: BLE001
                         print("  ! move to %s failed: %s" % (g["name"], exc))
         report["groups"]["%dT" % n] = {"name": g["name"], "spots": g["spots"],
+                                       "acm_spots": g["acm_spots"],
+                                       "rbe2_spots": g["rbe2_spots"],
                                        "bricks": len(g["solids"]),
-                                       "rbe3": len(g["rbe3"]), "moved": moved,
+                                       "rbe3": len(g["rbe3"]), "rbe2": len(g["rbe2"]),
+                                       "moved": moved,
                                        "psolid": g["psolid"], "part": g["part"]}
-        print("  %-12s %4d spots  %4d bricks  %5d rbe3  psolid %s part %s"
-              % (g["name"], g["spots"], len(g["solids"]), len(g["rbe3"]),
-                 g["psolid"], g["part"]))
+        print("  %-12s %4d spots (%d ACM / %d RBE2)  %4d bricks  %5d rbe3  %3d rbe2"
+              % (g["name"], g["spots"], g["acm_spots"], g["rbe2_spots"],
+                 len(g["solids"]), len(g["rbe3"]), len(g["rbe2"])))
 
     # the ANSA-created property is empty now; leaving it exports a PSOLID with no
     # elements, which reads like a weld that produced nothing

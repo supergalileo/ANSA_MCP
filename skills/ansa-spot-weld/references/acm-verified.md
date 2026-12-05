@@ -167,8 +167,14 @@ Measured on the 8-part sample:
 | `SPOT_WELD_3T` | 117 | 222 | 1 332 | 2 each |
 | `SPOT_WELD_4T` | 7 | 21 | 112 | 3 each |
 
-`brick_count_mismatch_total = 0` over every realised spot; the 8 spots that got
-no FE are counted separately and the 2T deficit (97 vs 99) is exactly those.
+`brick_count_mismatch_total = 0` over every ACM spot; the 2T deficit (97 vs 99)
+is exactly the two spots that fell back to RBE2 — they are in the 2T group as
+`rbe2` elements, not counted as bricks. Both RBE2 fallbacks and RBE3 spiders live
+in the same `CNCTN_PSW` part as their bricks, so grouping by connection id moves
+whichever representation was realised.
+
+RBE2 fallback spots per group on the 8-part sample: 2T 2, 3T 6, 4T 0;
+`spots_without_fe = 0`.
 
 `OutputNastran(path)` takes the **filename only**; passing `(deck, path)` raises
 `TypeError: argument 1 must be str, not int`.

@@ -20,7 +20,9 @@ one RBE3 spider per plate, and an exact part count per spot.
 - **one `CHEXA` per plate gap**: a 2T weld has 1 brick, a 3T has 2, a 4T has 3
 - **one property and one part per layer count** — `SPOT_WELD_2T`, `SPOT_WELD_3T`,
   `SPOT_WELD_4T`, each with its own `PSOLID` (all pointing at steel) and its own
-  `ANSAPART`, so a joint type can be audited, switched off or re-meshed on its own
+  `ANSAPART`, so a joint type can be audited, switched off or re-meshed on its own.
+  Welds that had to fall back to RBE2 go into the **same** layer group: they are a
+  representation, not a different joint
 - **an RBE3 spider on every plate**, so the brick is tied to the plate mesh
   rather than floating
 - **`PSOLID` material present in the exported deck and it is steel** — ANSA
@@ -254,6 +256,7 @@ call and also runs ANSA's own connection check (codes `E3881` total thickness,
 | bricks | `CHEXA` ≈ Σ(gaps) = 1 per 2T, 2 per 3T, 3 per 4T |
 | brick per spot | `groups.brick_count_mismatch_total == 0`: every realised spot owns exactly `n-1` bricks |
 | grouping | one `PSOLID` and one `ANSAPART` per layer count; every `PSOLID` MID resolves to steel |
+| grouping coverage | `groups.spots_without_fe == 0`: every kept weld, ACM or RBE2, sits in a layer part |
 | spiders | `RBE3` non-zero; free grids **0** |
 | material | every `PSOLID` MID has a `MAT1`, and the weld one is steel (`report["materials"]` names the spec) |
 | coverage | `with_fe_rep + without_fe_rep = connections_kept`, and `without` = 0 after the fallback |

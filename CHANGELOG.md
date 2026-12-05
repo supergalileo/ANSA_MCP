@@ -74,6 +74,19 @@ RBE3 43 352 全部随点入组。`brick_count_mismatch_total = 0`，`spots_witho
 返回 None，只能靠 `GetEntityPart` 反查；`SetEntityCardValues(solid, {"PID": id})` **返回 0 是成功**，
 必须回读 `PID` 确认。
 
+### 修改：RBE2 兜底焊点也按层数进 part
+
+上一版只把出 CHEXA 的焊点归组，253 个降 RBE2 的点留在 `CNCTN_PSW` 里，`spots_without_fe`
+报 253 —— 看起来像"没建出来"，其实它们有 FE，只是表示不同。现在按层数一并入组：
+
+- 分组时同时收 `SOLID` / `RBE3` / `RBE2`（仍然靠 `GetEntityPart` 反查连接号）；
+- 标了 `rep_used == "RBE2"` 的点不计入砖数校验，单列 `rbe2_spots` / `rbe2` 计数；
+- 结果：`spots_without_fe = 0`，253 个兜底点分布为 2T 79 / 3T 110 / 4T 57 / 5T 7。
+
+全量四个组：2T 2 621（2 542 ACM / 79 RBE2）、3T 1 812（1 702/110）、4T 279（222/57）、
+5T 9（2/7）；砖仍 6 620、RBE3 44 352、RBE2 253，`brick_count_mismatch_total = 0`。
+测试 21 项（新增兜底入组 1 项）。
+
 ### 修改：焊点六面体属性统一指到 steel
 
 焊点 `CHEXA` 的 `PSOLID` 之前靠 ANSA 在 realize 时自建材料，导出又把材料丢掉（`PSOLID`

@@ -368,10 +368,11 @@ class PartEntity:
 class GroupBase(FakeMatBase):
     """Fake base that can create parts/properties and move elements between them."""
 
-    def __init__(self, solids=(), rbe3=(), existing=()):
+    def __init__(self, solids=(), rbe3=(), rbe2=(), existing=()):
         FakeMatBase.__init__(self, existing=existing)
         self.solids = list(solids)
         self.rbe3 = list(rbe3)
+        self.rbe2 = list(rbe2)
         self.parts = {}
         self.members = {}
         self.deleted = []
@@ -382,6 +383,8 @@ class GroupBase(FakeMatBase):
             return list(self.solids)
         if kind == "RBE3":
             return list(self.rbe3)
+        if kind == "RBE2":
+            return list(self.rbe2)
         if kind == "PSOLID":
             return list(self.solids_props()) if hasattr(self, "solids_props") else []
         if parent is not None and hasattr(parent, "_id"):
@@ -421,8 +424,9 @@ class GroupBase(FakeMatBase):
 
 
 class TestGroupByLayer(unittest.TestCase):
-    def build(self, solids_per_conn, rbe3_per_conn):
-        solids, rbe3 = [], []
+    def build(self, solids_per_conn, rbe3_per_conn, rbe2_per_conn=None):
+        rbe2_per_conn = rbe2_per_conn or {}
+        solids, rbe3, rbe2s = [], [], []
         eid = 5000
         for conn, n in solids_per_conn.items():
             for _ in range(n):
@@ -432,9 +436,14 @@ class TestGroupByLayer(unittest.TestCase):
             for _ in range(n):
                 rbe3.append(FeEntity(eid, "RBE3", conn))
                 eid += 1
-        base = GroupBase(solids=solids, rbe3=rbe3, existing=[(1, "stale")])
+        eid2 = 8000
+        for conn, n in rbe2_per_conn.items():
+            for _ in range(n):
+                rbe2s.append(FeEntity(eid2, "RBE2", conn))
+                eid2 += 1
+        base = GroupBase(solids=solids, rbe3=rbe3, rbe2=rbe2s, existing=[(1, "stale")])
         # ANSA gives every realised spot a CNCTN_PSW part whose id is the conn id
-        for conn in set(solids_per_conn) | set(rbe3_per_conn):
+        for conn in set(solids_per_conn) | set(rbe3_per_conn) | set(rbe2_per_conn):
             base.parts[conn] = PartEntity(conn, "CNCTN_PSW")
         ns = load(FakeConnections({}), params={"nas_dir": "x", "spots_json": "y",
                                                "probe_xml": "z"}, autorun=False)
@@ -476,6 +485,21 @@ class TestGroupByLayer(unittest.TestCase):
         self.assertEqual(r["brick_count_mismatch_total"], 1)
         self.assertEqual(r["brick_count_mismatch"][0]["expected_bricks"], 2)
         self.assertEqual(r["brick_count_mismatch"][0]["found"], 1)
+
+    def test_rbe2_fallback_spot_is_grouped_by_layer(self):
+        # a 3T the ACM pattern refused: no brick, one RBE2, still belongs to SPOT_WELD_3T
+        ns, base, _ = self.build({}, {}, {200: 1})
+        r = ns["group_by_layer"](
+            [({"ansa_n": 3, "conn_id": 200, "rep_used": "RBE2",
+               "center": [0, 0, 0]}, None)],
+            {"group_parts": True}, ns["STEEL"])
+        g = r["groups"]["3T"]
+        self.assertEqual((g["spots"], g["acm_spots"], g["rbe2_spots"]), (1, 0, 1))
+        self.assertEqual((g["bricks"], g["rbe2"]), (0, 1))
+        self.assertEqual(r["brick_count_mismatch_total"], 0)
+        self.assertEqual(r["spots_without_fe"], 0)
+        part = g["part"]
+        self.assertEqual([e.kind for e in base.members[part]], ["RBE2"])
 
     def test_can_be_switched_off(self):
         ns, base, _ = self.build({100: 1}, {100: 2})
