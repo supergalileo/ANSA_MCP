@@ -55,6 +55,7 @@ elements but leaves the rest of the pattern's side effects, so a second pass
 measures the session, not the representation. Two runs, two processes.
 """
 
+import csv
 import glob
 import json
 import os
@@ -139,7 +140,8 @@ def load_spots(params):
         out.append({"id": s.get("pid"), "center": s["center"],
                     "audit_n": int(s.get("layer_count") or len(plates)),
                     "dia": s.get("diameter"), "plates": sorted(plates),
-                    "source": s.get("source")})
+                    "source": s.get("source"), "body": s.get("name"),
+                    "part_codes": sorted(plates)})
     limit = int(params.get("limit") or 0)
     if limit:
         out = out[:limit]
@@ -423,6 +425,103 @@ def _entities_by_part(kinds=("SOLID", "RBE3", "RBE2")):
     return out
 
 
+CONN_MAP_COLUMNS = (
+    "conn_id", "conn_type", "source", "body", "plates",
+    "x", "y", "z", "group", "layers", "dia", "rep",
+    "bricks", "rbe3", "rbe2", "brick_eids", "rbe3_eids", "rbe2_eids")
+
+
+def eid_ranges(ids):
+    """`"1591943-1591945;1591950"` - sorted EIDs as inclusive ranges.
+
+    `;` separates ranges, never `,`, so the field needs no CSV quoting and stays
+    readable in Excel. Ranges because a 3T spot owns 2 bricks and 24 spiders, and
+    listing 44 000 integers one per line is unreadable.
+    """
+    out, ids = [], sorted(int(i) for i in ids)
+    if not ids:
+        return ""
+    start = prev = ids[0]
+    for i in ids[1:]:
+        if i == prev + 1:
+            prev = i
+            continue
+        out.append("%d-%d" % (start, prev) if start != prev else "%d" % start)
+        start = prev = i
+    out.append("%d-%d" % (start, prev) if start != prev else "%d" % start)
+    return ";".join(out)
+
+
+def parse_eid_ranges(text):
+    """Inverse of `eid_ranges`. Tolerates `1-3`, `5`, and a trailing `;`."""
+    out = set()
+    for chunk in (text or "").replace(",", ";").split(";"):
+        chunk = chunk.strip()
+        if not chunk:
+            continue
+        if "-" in chunk[1:]:
+            a, b = chunk.split("-", 1)
+            out.update(range(int(a), int(b) + 1))
+        else:
+            out.add(int(chunk))
+    return out
+
+
+def conn_map_path(params):
+    """Where the sidecar goes: explicit `conn_map`, else next to the deck.
+
+    The map is the only thing that ties a deck element back to a connection after
+    the elements are moved into `SPOT_WELD_<n>T` (a move that destroys the
+    `part id == connection id` address). `conn_map: False` skips it.
+    """
+    want = params.get("conn_map")
+    if want is False:
+        return ""
+    if isinstance(want, str) and want:
+        return want
+    out = params.get("export_nas")
+    return (out[:-4] if out and out.lower().endswith(".nas") else out or "") + ".connections.csv" \
+        if out else ""
+
+
+def write_conn_map(rows, path):
+    """One row per connection: which elements it produced, and where it came from."""
+    dirname = os.path.dirname(path)
+    if dirname:
+        os.makedirs(dirname, exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow(CONN_MAP_COLUMNS)
+        for r in rows:
+            w.writerow([r.get(c, "") for c in CONN_MAP_COLUMNS])
+    return {"path": path, "rows": len(rows),
+            "elements": sum(int(r.get("bricks") or 0) + int(r.get("rbe3") or 0)
+                            + int(r.get("rbe2") or 0) for r in rows)}
+
+
+def _conn_row(s, group_name, solids, spiders, rbe2):
+    """One sidecar row: the connection, where it came from, and its element ids."""
+    c = s.get("center") or [None, None, None]
+    return {
+        "conn_id": s.get("conn_id"),
+        "conn_type": "SpotweldPoint_Type",
+        "source": s.get("source") or "",
+        "body": (s.get("body") or "").strip(),
+        # part codes from the audit, not the imported pids: a pid is only
+        # meaningful inside the session that produced it
+        "plates": "|".join(str(p) for p in (s.get("part_codes") or s.get("plates") or [])),
+        "x": c[0], "y": c[1], "z": c[2],
+        "group": group_name,
+        "layers": s.get("ansa_n"),
+        "dia": s.get("dia_used"),
+        "rep": "RBE2" if s.get("rep_used") == "RBE2" else ("ACM" if solids else "none"),
+        "bricks": len(solids), "rbe3": len(spiders), "rbe2": len(rbe2),
+        "brick_eids": eid_ranges([el._id for el in solids]),
+        "rbe3_eids": eid_ranges([el._id for el in spiders]),
+        "rbe2_eids": eid_ranges([el._id for el in rbe2]),
+    }
+
+
 def group_by_layer(kept, params, spec):
     """One PSOLID and one ANSAPART per layer count: 2T, 3T, 4T, 5T.
 
@@ -459,6 +558,7 @@ def group_by_layer(kept, params, spec):
                 pass
 
     missing, wrong = 0, []
+    rows = []
     for s, _ in kept:
         g = groups.get(s["ansa_n"])
         if g is None:
@@ -467,6 +567,7 @@ def group_by_layer(kept, params, spec):
         own = by_part.get(s.get("conn_id"))
         if not own:
             missing += 1
+            rows.append(_conn_row(s, "", [], [], []))
             continue
         solids, spiders = own["SOLID"], own["RBE3"]
         rbe2 = own.get("RBE2", [])
@@ -487,6 +588,7 @@ def group_by_layer(kept, params, spec):
         g["solids"].extend(solids)
         g["rbe3"].extend(spiders)
         g["rbe2"].extend(rbe2)
+        rows.append(_conn_row(s, g["name"], solids, spiders, rbe2))
 
     report = {"prefix": prefix, "material": None if mat is None else mat._id,
               "material_created": mat_created, "groups": {}, "spots_without_fe": missing,
@@ -512,6 +614,16 @@ def group_by_layer(kept, params, spec):
         print("  %-12s %4d spots (%d ACM / %d RBE2)  %4d bricks  %5d rbe3  %3d rbe2"
               % (g["name"], g["spots"], g["acm_spots"], g["rbe2_spots"],
                  len(g["solids"]), len(g["rbe3"]), len(g["rbe2"])))
+
+    path = conn_map_path(params)
+    if path:
+        report["conn_map"] = write_conn_map(rows, path)
+        report["conn_map"]["with_fe"] = sum(
+            1 for r in rows if (r["bricks"] or r["rbe3"] or r["rbe2"]))
+        print("conn map: %d rows, %d with FE -> %s"
+              % (len(rows), report["conn_map"]["with_fe"], path))
+    else:
+        report["conn_map"] = {"path": "", "rows": len(rows), "with_fe": 0}
 
     # the ANSA-created property is empty now; leaving it exports a PSOLID with no
     # elements, which reads like a weld that produced nothing
@@ -673,6 +785,8 @@ def run(params):
                                     params.get("fallback_rep", "RBE2"),
                                     weld_mat)
         report["groups"] = group_by_layer(kept, params, weld_mat)
+        if isinstance(report["groups"], dict):
+            report["conn_map"] = report["groups"].get("conn_map")
         grids, free = free_grids()
         report["GRID"] = grids
         report["GRID_free"] = free

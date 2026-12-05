@@ -9,7 +9,7 @@
 |---|---|
 | 最新提交 | `git log -1` 为准；推送后 CI 四个 job 应为绿（红叉只出现在 12-05 中午 mcp 2.x 兼容那几次尝试） |
 | 技能 | 六个：中面网格 / 螺栓 / 焊缝 / **焊点 ACM** / **胶粘 ACM** / 衬套 |
-| 今天做完 | 焊点（层数由 ANSA 投影实测，2T/3T/4T/5T 分 part）与胶粘（胶厚按 shell gap，按胶型分 part，塌陷砖强制 0.3 mm 并汇报） |
+| 今天做完 | 焊点（层数由 ANSA 投影实测，2T/3T/4T/5T 分 part）与胶粘（胶厚按 shell gap，按胶型分 part，塌陷砖强制 0.3 mm 并汇报）；连接侧车 `connections.csv` + `--map` 对账门禁；门禁开始认 CPENTA |
 | 实测工作区 | `D:/workbuddySpace/hm/BIW_run_20261205/`（不入库，里面有分类目录、deck、两份成品模型和 README） |
 | 下一步 | 包边、胶接失效表示、benchmarks、版本矩阵 |
 
@@ -89,6 +89,8 @@ tools/                 build_api_index.py（API 索引）、switch_ansa.py（切
 | 胶接只接两块板 | 是 ANSA 的限制（第三串连通性被静默丢弃），不是我们的取舍；3 层以上要按对建，未实现 |
 | 胶厚的 0.3 mm 强制 | 只在 24.1.2 上跑过；`SpecifyGap` 是 session 级默认值，同会话第二次设会覆盖 |
 | 胶型三分 | 是**按几何实测**分的（FOAM / 窄长条 / 胶块），库里没有类型标注；玻璃胶无法识别 |
+| 缝焊的连接侧车 | 采集代码已加，`SeamLine_Type` 是否满足「容器 part id == 连接 id」**未实测**；规则不成立时 `conn_map.with_fe == 0` 并打印 `!!` |
+| 焊点/胶粘侧车 | 20 点 / 20 件子集真跑通过（37 砖、338 砖逐位对平）；**全量 4 734 点还没带侧车重跑过**，已交付的两份 deck 没有侧车 |
 
 ## 6. 待办（按优先级）
 
@@ -117,6 +119,11 @@ tools/                 build_api_index.py（API 索引）、switch_ansa.py（切
 - **每个焊点/胶点自带一个 `CNCTN_PSW` 容器 part，part id == connection id**。这个类型
   `CollectEntities(deck, None, "CNCTN_PSW")` 返回 0、`GetEntity` 返回 None，只能靠
   `GetEntityPart(元素)` 反查。按层数/胶型分 part 就是靠这个映射。
+- **连接在分组迁移后就忘了自己的 FE**：`GetFirstFeRep(conn)` 返回 None，
+  也没有任何 part 的 id 等于连接 id。要留可追溯性，只能在迁移那次循环里把 EID 记下来
+  （已实测：内部元素 id == 导出 deck 的 EID，逐位相同）。
+- **deck 的砖数是 `CHEXA + CPENTA`**：两个面重合的砖会被 ANSA 写成 6 节点楔形。
+  只数 CHEXA 会把 6 481 说成 4 168，看起来像「导出丢砖」。
 - **`SetEntityCardValues(实体, {"PID": id})` 返回 0 是成功**，不是失败；必须回读 `PID` 确认。
 - **`CreateEntity(deck,"MAT1")` 能建能读写，但没有属性引用它就不会被导出**；
   模型侧修好不等于 deck 对了，导出后还要补 MAT1。

@@ -29,6 +29,7 @@ Three things this script exists to avoid:
   after every connection has its plates.
 """
 
+import csv
 import glob
 import json
 import os
@@ -134,6 +135,107 @@ def realise(conns, fe_type):
     return n, after - before
 
 
+CONN_MAP_COLUMNS = (
+    "conn_id", "conn_type", "source", "body", "plates",
+    "x", "y", "z", "group", "layers", "dia", "rep",
+    "bricks", "rbe3", "rbe2", "brick_eids", "rbe3_eids", "rbe2_eids")
+
+
+def eid_ranges(ids):
+    """`"12-15;20"` - sorted EIDs as inclusive ranges, `;` separated."""
+    out, ids = [], sorted(int(i) for i in ids)
+    if not ids:
+        return ""
+    start = prev = ids[0]
+    for i in ids[1:]:
+        if i == prev + 1:
+            prev = i
+            continue
+        out.append("%d-%d" % (start, prev) if start != prev else "%d" % start)
+        start = prev = i
+    out.append("%d-%d" % (start, prev) if start != prev else "%d" % start)
+    return ";".join(out)
+
+
+def _entities_by_part(kinds=("SOLID", "RBE3", "RBE2", "CBAR")):
+    """{part id: {kind: [entities]}} - the address a connection's FE lives at.
+
+    Same rule the spot and adhesive skills use: a realised connection owns a
+    container part whose id equals the connection id. **Not verified for
+    `SeamLine_Type`** - no seam case has been run since this was added, so the
+    map reports its own coverage and shouts when the rule does not hold.
+    """
+    out = {}
+    for kind in kinds:
+        for el in base.CollectEntities(constants.NASTRAN, None, kind):
+            try:
+                part = base.GetEntityPart(el)
+            except Exception:  # noqa: BLE001
+                continue
+            pid = getattr(part, "_id", None)
+            if pid is not None:
+                out.setdefault(pid, {"SOLID": [], "RBE3": [], "RBE2": [],
+                                     "CBAR": []})[kind].append(el)
+    return out
+
+
+def write_conn_map(rows, path):
+    dirname = os.path.dirname(path)
+    if dirname:
+        os.makedirs(dirname, exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow(CONN_MAP_COLUMNS)
+        for r in rows:
+            w.writerow([r.get(c, "") for c in CONN_MAP_COLUMNS])
+    return {"path": path, "rows": len(rows),
+            "elements": sum(int(r.get("bricks") or 0) + int(r.get("rbe3") or 0)
+                            + int(r.get("rbe2") or 0) for r in rows)}
+
+
+def conn_map_path(params):
+    want = params.get("conn_map")
+    if want is False:
+        return ""
+    if isinstance(want, str) and want:
+        return want
+    out = params.get("out_json")
+    return (out[:-5] if out and out.lower().endswith(".json") else out or "") + \
+        ".connections.csv" if out else ""
+
+
+def conn_map(pairs, params, fe_type):
+    """Sidecar: which elements each seam produced. Rows without elements mean the
+    part-id address did not hold for this connection type - see `_entities_by_part`."""
+    by_part = _entities_by_part()
+    rows = []
+    for s, c in pairs:
+        own = by_part.get(c._id) or {"SOLID": [], "RBE3": [], "RBE2": [], "CBAR": []}
+        p0, p1 = s.get("p0") or [None, None, None], s.get("p1") or [None, None, None]
+        bars = own.get("CBAR", [])
+        rows.append({
+            "conn_id": c._id, "conn_type": "SeamLine_Type",
+            "source": s.get("file") or "", "body": "",
+            "plates": "", "x": p0[0], "y": p0[1], "z": p0[2],
+            "group": "", "layers": "", "dia": s.get("d"),
+            "rep": fe_type or "",
+            "bricks": len(own["SOLID"]), "rbe3": len(own["RBE3"]),
+            "rbe2": len(own["RBE2"]) + len(bars),
+            "brick_eids": eid_ranges([el._id for el in own["SOLID"]]),
+            "rbe3_eids": eid_ranges([el._id for el in own["RBE3"]]),
+            "rbe2_eids": eid_ranges([el._id for el in own["RBE2"] + bars]),
+        })
+    path = conn_map_path(params)
+    out = {"rows": len(rows), "path": "",
+           "with_fe": sum(1 for r in rows if r["bricks"] or r["rbe3"] or r["rbe2"])}
+    if path:
+        out.update(write_conn_map(rows, path))
+    if out["rows"] and not out["with_fe"]:
+        print("!! seam connection map is empty: no connection id owns a container "
+              "part, so the element->connection link was NOT captured")
+    return out
+
+
 def run(params):
     report = {}
     if params.get("assemble", True):
@@ -164,6 +266,10 @@ def run(params):
             print("connection list -> %s (rc=%s)" % (params["xml_out"], rc))
         except Exception as exc:  # noqa: BLE001
             report["xml_rc"] = "err %s" % exc
+
+    report["conn_map"] = conn_map(
+        [(s, c) for s, c in conns if c._id in {d._id for d in done}], params,
+        params.get("fe_type"))
 
     if params.get("out_json"):
         with open(params["out_json"], "w", encoding="utf-8") as fh:

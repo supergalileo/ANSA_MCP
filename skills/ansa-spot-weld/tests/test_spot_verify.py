@@ -40,6 +40,20 @@ def good_deck(extra=(), psolid_mid=9, mat_ids=(1, 9)):
     return "\n".join(rows) + "\n"
 
 
+def penta_deck(repeat=False):
+    """One 6-node CPENTA - the card ANSA writes for a brick whose faces coincide."""
+    rows = ["$ penta"]
+    rows += [line("GRID", i, 0, 0, 0, 0) for i in range(1, 7)]
+    rows += [line("CQUAD4", 1, 1, 1, 2, 3, 3), line("PSHELL", 1, 1, 1.0)]
+    last = 5 if repeat else 6
+    rows += [line("CPENTA", 2, 1, 1, 2, 3, 4, 5, last)]
+    rows += [line("PSOLID", 1, 9)]
+    rows += [line("RBE3", 7, 1, 1, 4, 5)]
+    rows += [line("MAT1", 9, 2000.0)]
+    rows += ["ENDDATA"]
+    return "\n".join(rows) + "\n"
+
+
 class TestGates(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp()
@@ -93,6 +107,80 @@ class TestGates(unittest.TestCase):
         r = self.verify(text, strict=False)
         self.assertEqual(r["cards"]["GRID"], 3)
         self.assertTrue(r["gates"]["no_free_grid"])
+
+    def test_penta_counts_as_a_solid(self):
+        # the wedge ANSA writes on export must not look like "no weld built"
+        r = self.verify(penta_deck())
+        self.assertEqual(r["cards"]["CPENTA"], 1)
+        self.assertEqual(r["solids_total"], 1)
+        self.assertEqual(r["gates"]["has_solid_elements"], True)
+        self.assertEqual(r["solid_degenerate"], 0)
+        self.assertTrue(r["ok"], r["gates"])
+
+    def test_penta_with_repeated_node_blocks(self):
+        r = self.verify(penta_deck(repeat=True))
+        self.assertEqual(r["solid_degenerate"], 1)
+        self.assertFalse(r["gates"]["solids_well_formed"])
+        self.assertFalse(r["ok"])
+
+
+class TestConnMap(unittest.TestCase):
+    """The sidecar is the only link from a deck element back to its connection."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+
+    def tearDown(self):
+        import shutil
+        shutil.rmtree(self.dir)
+
+    def write(self, name, text):
+        p = os.path.join(self.dir, name)
+        with open(p, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        return p
+
+    def deck(self):
+        return self.write("d.nas", good_deck())
+
+    def csv(self, bricks="2", rbe3="5", rbe2=""):
+        head = ("conn_id,conn_type,source,body,plates,x,y,z,group,layers,dia,rep,"
+                "bricks,rbe3,rbe2,brick_eids,rbe3_eids,rbe2_eids\n")
+        row = ("100201,SpotweldPoint_Type,R013_WELD.CATPart,,4|6,,,,SPOT_WELD_2T,2,"
+               "6.0,ACM,1,1,0,%s,%s,%s\n" % (bricks, rbe3, rbe2))
+        return self.write("m.csv", head + row)
+
+    def test_matching_map_passes(self):
+        r = SV.verify(self.deck(), conn_map=self.csv())
+        self.assertTrue(r["conn_map"]["match"], r["conn_map"])
+        self.assertTrue(r["gates"]["map_matches_deck"])
+        self.assertTrue(r["ok"])
+
+    def test_orphan_element_in_deck_fails(self):
+        r = SV.verify(self.deck(), conn_map=self.csv(rbe3=""))
+        self.assertEqual(r["conn_map"]["rbe3_only_in_deck"], 1)
+        self.assertFalse(r["ok"])
+
+    def test_stale_id_in_map_fails(self):
+        r = SV.verify(self.deck(), conn_map=self.csv(bricks="2;999"))
+        self.assertEqual(r["conn_map"]["bricks_only_in_map"], 1)
+        self.assertFalse(r["gates"]["map_matches_deck"])
+
+    def test_two_connections_claiming_one_element_fails(self):
+        p = self.csv()
+        with open(p, encoding="utf-8") as fh:
+            text = fh.read()
+        text += ("100202,SpotweldPoint_Type,R013_WELD.CATPart,,4|6,,,,SPOT_WELD_2T,2,"
+                 "6.0,ACM,1,1,0,2,,0\n")
+        r = SV.verify(self.deck(), conn_map=self.write("m2.csv", text))
+        self.assertEqual(r["conn_map"]["shared_eids"], 1)
+        self.assertFalse(r["ok"])
+
+    def test_eid_range_round_trip(self):
+        ids = [3, 1, 2, 7, 9, 10, 11]
+        text = SV.eid_ranges(ids)
+        self.assertEqual(text, "1-3;7;9-11")
+        self.assertEqual(SV.parse_eid_ranges(text), set(ids))
 
 
 if __name__ == "__main__":

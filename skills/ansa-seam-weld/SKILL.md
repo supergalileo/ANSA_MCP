@@ -423,6 +423,7 @@ elements with a different property.
 | `root_shells` (quad) | `"Single Row"` | one web per seam; `"Double Row"` restores the ANSA default |
 | `fallback_rep` (quad) | `"RBE3-SHELL-RBE3"` | second pass for seams the joint pattern refuses; `""` disables |
 | `restore_properties` (quad) | False | put the original PID back on re-propertied plate shells |
+| `conn_map` | next to `out_json` | connection sidecar path; `False` skips it. **Unverified for `SeamLine_Type`**: the capture uses the same rule as the spot and adhesive skills (a realised connection owns a container part whose id equals the connection id), which has not been run against a seam case. `seam_build` prints `!!` and reports `conn_map.with_fe == 0` when the rule does not hold, so a broken capture is loud, not silent |
 | `export_nas` / `save_ansa` | — | post-pass output paths |
 
 ## Rules that make or break the weld

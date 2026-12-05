@@ -32,6 +32,11 @@ one RBE3 spider per plate, and an exact part count per spot.
 - **no grid used by nothing** — a floating node is a singular DOF
 - **every spot accounted for**: either ACM, or a named RBE2 fallback, or listed
   as unattachable with the count it actually got
+- **a connection sidecar next to the deck** (`<deck>.connections.csv`): one row
+  per connection with the element ids it produced. Without it the deck cannot be
+  traced back: grouping moves the elements into `SPOT_WELD_<n>T`, and after that
+  move `GetFirstFeRep(connection)` returns **None** and no part carries the
+  connection id any more (verified on the 4 734-spot run)
 
 A weld that realises nothing is not a weld. `RealizeConnections` returns a
 number and does not tell you which connection it skipped — read it back.
@@ -159,16 +164,24 @@ RESULT
 
 `parts` limits the run to a subset (for a first look); omit it for the whole
 model. `limit` caps the spot count. `settings` passes extra pattern defaults
-through `connections.SetDefault`.
+through `connections.SetDefault`. `conn_map` overrides where the connection
+sidecar goes (`False` skips it); by default it is written next to `export_nas`.
 
 ### 3. Verify the deck
 
 ```bash
-python scripts/spot_verify.py spot_ACM.nas --out _verify.json
+python scripts/spot_verify.py spot_ACM.nas --out _verify.json \
+    --map spot_ACM.connections.csv
 ```
 
 Blocking gates: `PSOLID` → `MAT1` closure, at least one solid element, every
-`CHEXA` with 8 distinct nodes, no free grid, and (strict) at least one spider.
+solid with distinct nodes, no free grid, (strict) at least one spider, and with
+`--map` the sidecar must describe exactly the deck: no element without a
+connection, no stale id, no id claimed twice.
+
+`CPENTA` counts as a solid. ANSA writes a brick whose two faces coincide as a
+6-node wedge, so `CHEXA + CPENTA` is the brick count; reading only `CHEXA`
+under-reports the joints.
 
 ## Parameters
 
@@ -190,6 +203,7 @@ Blocking gates: `PSOLID` → `MAT1` closure, at least one solid element, every
 | `group_parts` | True | one `PSOLID` + one `ANSAPART` per layer count |
 | `group_prefix` | `"SPOT_WELD"` | name prefix: `SPOT_WELD_2T`, `SPOT_WELD_3T`, ... |
 | `weld_material` | `{"name": "steel", "E": 210000, "NU": 0.3, "RHO": 7.85e-9}` | material put on every weld `PSOLID`; the card is created in the model **and** patched into the deck |
+| `conn_map` | next to `export_nas` | connection sidecar path; `False` skips it |
 | `export_nas` / `save_ansa` | — | outputs |
 
 ## Rules that make or break the weld
@@ -226,6 +240,7 @@ Blocking gates: `PSOLID` → `MAT1` closure, at least one solid element, every
 | a ball radius is not a layer count | 11 spots read 4 plates at r = 6 mm while ANSA found 3. Report both numbers rather than silently picking one. |
 | assembling N decks can leave one extra `ANSAPART` | 8 decks produced 9 parts (one empty import container). Count parts from the decks, not from the part list. |
 | the ACA pattern re-meshes locally | the RBE2 fallback grew the sample by 15 shells; ACM alone grew it by 0. Not a defect, but say which pass did it. |
+| the connection forgets its own FE after grouping | `GetFirstFeRep(conn)` returns `None` once the elements have been moved into `SPOT_WELD_<n>T`, and no part carries the connection id. Capture the element ids **while** moving them - that is what the sidecar is |
 | `CollectEntities(deck, None, "CNCTN_PSW")` answers 0 | ANSA stores each realised spot in its own container part `CNCTN_PSW` whose **id equals the connection id**, but that type cannot be collected by name and `GetEntity(deck, "CNCTN_PSW", id)` returns `None`. Walk `GetEntityPart(element)` instead. |
 | `SetEntityCardValues(solid, {"PID": id})` returns **0** | 0 is the success code here; the read-back is what proves it. Verify with `GetEntityCardValues(..., ["PID"])`. |
 | the CAD block size is not the nugget diameter | the library stores 8×8×8 mm bodies; writing `D = 8` because "that is what the geometry says" builds a 33 % wider weld than the design. Default is 6 mm and `D` is recorded per spot. |

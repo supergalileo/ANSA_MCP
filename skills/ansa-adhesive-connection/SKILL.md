@@ -25,6 +25,10 @@ an adhesive material on every property, and one property/part per adhesive class
 - **one property and one part per class**: `ADH_STRUCT`, `ADH_PATCH`, `ADH_FOAM`
 - **every body accounted for**: bonded, one-side, floating, or failed with the
   reason
+- **a connection sidecar next to the deck** (`<deck>.connections.csv`): one row
+  per bond with the CAD body name, the two plate pids and the element ids it
+  produced. It is collected **after** the forced-thickness pass, because
+  `EraseConnectionFeRep` + re-realise hands out new element ids
 
 ## Is there 结构胶 / 玻璃胶 / 隔震胶 in the data?
 
@@ -104,7 +108,8 @@ RESULT
 ```
 
 `limit` caps the body count for a first look; `parts` is not used — the plates
-come from the audit.
+come from the audit. `conn_map` overrides where the connection sidecar goes
+(`False` skips it); by default it is written next to `export_nas`.
 
 ### 1b. Collapsed bricks are forced, and always reported
 
@@ -132,12 +137,22 @@ into the main call: one call cannot both follow the gap and force it.
 ### 2. Verify
 
 ```bash
-python scripts/adh_verify.py adh_ACM.nas --out _verify.json
+python scripts/adh_verify.py adh_ACM.nas --out _verify.json \
+    --map adh_ACM.connections.csv
 ```
 
-Blocking gates: material closure, at least one brick, well-formed bricks, no free
-grid. Reported but not blocking: brick thickness distribution and the count of
-collapsed (<0.01 mm) bricks.
+Blocking gates: material closure, at least one solid, well-formed solids, no
+zero-volume solid, no free grid, and with `--map` the sidecar must describe
+exactly the deck. Reported but not blocking: brick thickness distribution and the
+count of collapsed (<0.01 mm) bricks.
+
+**`CPENTA` counts as a solid.** ANSA writes a brick whose two faces coincide as a
+6-node wedge, so the deck's brick count is `CHEXA + CPENTA`. On the 553-part run
+that was 4 168 + 2 313 = 6 481: reading only `CHEXA` makes the deck look like it
+lost a third of its bricks, and leaves every wedge outside the gates. A wedge is
+not a defect - median volume 24.8 mm3 - so what is checked instead is volume,
+since the across-the-brick node-pair distance is 0 on the edge where a wedge
+closes. A **zero-volume** solid now blocks.
 
 ## Parameters
 
@@ -151,6 +166,7 @@ collapsed (<0.01 mm) bricks.
 | `force_gap` | 0.3 | thickness given to those bonds, mm |
 | `collapse_threshold` | 0.01 | a brick thinner than this counts as collapsed |
 | `limit` | 0 (all bonded) | cap for a first run |
+| `conn_map` | next to `export_nas` | connection sidecar path; `False` skips it |
 | `export_nas` / `save_ansa` / `out_json` | — | outputs |
 | `radius` (audit) | 6.0 → use 8 on vehicle scale | ball for the plate search |
 

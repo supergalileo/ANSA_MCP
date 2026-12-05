@@ -41,6 +41,7 @@ apart - which is what "胶厚按 shell gap" means. `adh_verify.py` measures the
 bricks afterwards; a gap that collapses to zero is reported, not papered over.
 """
 
+import csv
 import json
 import math
 import os
@@ -153,18 +154,18 @@ def make_connections(bodies, faces, parts):
 
 
 def verify_attachment(conns, probe_xml):
-    """Read the part count back from the XML - the manager never says per connection."""
+    """Read the plates back from the XML - the manager never says per connection."""
     connections.OutputConnections([c for _, c in conns], "XML", probe_xml)
     root = ET.parse(probe_xml).getroot()
     got = {}
     for g in root.iter("connection_group"):
         ct = g.find("connected_to")
-        pids = {p.text.strip() for p in ct.findall("pid")} if ct is not None else set()
+        pids = sorted({p.text.strip() for p in ct.findall("pid")}) if ct is not None else []
         for tag in ("connection_0d", "connection_1d", "connection_2d"):
             for c in g.iter(tag):
-                got[int(c.find("id").text.strip())] = len(pids)
-    two = [(b, c) for b, c in conns if got.get(c._id, 0) == 2]
-    bad = [(b, c) for b, c in conns if got.get(c._id, 0) != 2]
+                got[int(c.find("id").text.strip())] = pids
+    two = [(b, c) for b, c in conns if len(got.get(c._id) or []) == 2]
+    bad = [(b, c) for b, c in conns if len(got.get(c._id) or []) != 2]
     print("attachment: %d with two plates, %d otherwise" % (len(two), len(bad)))
     return two, bad, got
 
@@ -360,7 +361,7 @@ def realize(conns, rep, material):
     return report
 
 
-def _entities_by_part(kinds=("SOLID", "RBE3")):
+def _entities_by_part(kinds=("SOLID", "RBE3", "RBE2")):
     out = {}
     for kind in kinds:
         for el in base.CollectEntities(DECK, None, kind):
@@ -370,8 +371,93 @@ def _entities_by_part(kinds=("SOLID", "RBE3")):
                 continue
             pid = getattr(part, "_id", None)
             if pid is not None:
-                out.setdefault(pid, {"SOLID": [], "RBE3": []})[kind].append(el)
+                out.setdefault(pid, {"SOLID": [], "RBE3": [], "RBE2": []})[kind].append(el)
     return out
+
+
+CONN_MAP_COLUMNS = (
+    "conn_id", "conn_type", "source", "body", "plates",
+    "x", "y", "z", "group", "layers", "dia", "rep",
+    "bricks", "rbe3", "rbe2", "brick_eids", "rbe3_eids", "rbe2_eids")
+
+
+def eid_ranges(ids):
+    """`"1212058-1212081;1212100"` - sorted EIDs as inclusive ranges, `;` separated."""
+    out, ids = [], sorted(int(i) for i in ids)
+    if not ids:
+        return ""
+    start = prev = ids[0]
+    for i in ids[1:]:
+        if i == prev + 1:
+            prev = i
+            continue
+        out.append("%d-%d" % (start, prev) if start != prev else "%d" % start)
+        start = prev = i
+    out.append("%d-%d" % (start, prev) if start != prev else "%d" % start)
+    return ";".join(out)
+
+
+def parse_eid_ranges(text):
+    """Inverse of `eid_ranges`; tolerates a trailing `;` and stray blanks."""
+    out = set()
+    for chunk in (text or "").replace(",", ";").split(";"):
+        chunk = chunk.strip()
+        if not chunk:
+            continue
+        if "-" in chunk[1:]:
+            a, b = chunk.split("-", 1)
+            out.update(range(int(a), int(b) + 1))
+        else:
+            out.add(int(chunk))
+    return out
+
+
+def conn_map_path(params):
+    """Where the sidecar goes: explicit `conn_map`, else next to the deck."""
+    want = params.get("conn_map")
+    if want is False:
+        return ""
+    if isinstance(want, str) and want:
+        return want
+    out = params.get("export_nas")
+    if not out:
+        return ""
+    return (out[:-4] if out.lower().endswith(".nas") else out) + ".connections.csv"
+
+
+def write_conn_map(rows, path):
+    """One row per bond: which elements it produced, and which CAD body it came from."""
+    dirname = os.path.dirname(path)
+    if dirname:
+        os.makedirs(dirname, exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow(CONN_MAP_COLUMNS)
+        for r in rows:
+            w.writerow([r.get(c, "") for c in CONN_MAP_COLUMNS])
+    return {"path": path, "rows": len(rows),
+            "elements": sum(int(r.get("bricks") or 0) + int(r.get("rbe3") or 0)
+                            + int(r.get("rbe2") or 0) for r in rows)}
+
+
+def _conn_row(b, group_name, solids, spiders, rbe2):
+    c = b.get("center") or [None, None, None]
+    return {
+        "conn_id": b.get("conn_id"),
+        "conn_type": "AdhesiveFace_Type",
+        "source": b.get("source") or "",
+        "body": (b.get("name") or "").strip(),
+        "plates": "|".join(str(p) for p in (b.get("plates_pid") or [])),
+        "x": c[0], "y": c[1], "z": c[2],
+        "group": group_name,
+        "layers": "",
+        "dia": "",
+        "rep": "RBE2" if (not solids and rbe2) else ("ACM" if solids else "none"),
+        "bricks": len(solids), "rbe3": len(spiders), "rbe2": len(rbe2),
+        "brick_eids": eid_ranges([el._id for el in solids]),
+        "rbe3_eids": eid_ranges([el._id for el in spiders]),
+        "rbe2_eids": eid_ranges([el._id for el in rbe2]),
+    }
 
 
 def group_by_class(conns, params, material):
@@ -395,11 +481,13 @@ def group_by_class(conns, params, material):
                        "solids": [], "rbe3": [], "bonds": 0}
 
     missing = 0
+    rows = []
     for b, _ in conns:
         g = groups.get(b.get("adh_class") or "patch")
         own = by_part.get(b.get("conn_id"))
         if not own:
             missing += 1
+            rows.append(_conn_row(b, "" if g is None else g["name"], [], [], []))
             continue
         g["bonds"] += 1
         if g["prop"] is not None:
@@ -410,6 +498,8 @@ def group_by_class(conns, params, material):
                     pass
         g["solids"].extend(own["SOLID"])
         g["rbe3"].extend(own["RBE3"])
+        rows.append(_conn_row(b, g["name"], own["SOLID"], own["RBE3"],
+                              own.get("RBE2", [])))
 
     report = {"prefix": prefix, "groups": {}, "bonds_without_fe": missing}
     for cls, g in groups.items():
@@ -428,6 +518,16 @@ def group_by_class(conns, params, material):
                                  "part": g["part_id"]}
         print("  %-12s %4d bonds  %5d bricks  %5d rbe3"
               % (g["name"], g["bonds"], len(g["solids"]), len(g["rbe3"])))
+
+    path = conn_map_path(params)
+    if path:
+        report["conn_map"] = write_conn_map(rows, path)
+        report["conn_map"]["with_fe"] = sum(
+            1 for r in rows if (r["bricks"] or r["rbe3"] or r["rbe2"]))
+        print("conn map: %d rows, %d with FE -> %s"
+              % (len(rows), report["conn_map"]["with_fe"], path))
+    else:
+        report["conn_map"] = {"path": "", "rows": len(rows), "with_fe": 0}
     return report
 
 
@@ -484,6 +584,8 @@ def run(params):
 
     conns, fails = make_connections(bodies, faces, parts)
     good, bad, got = verify_attachment(conns, params["probe_xml"])
+    for b, c in good:                     # carry the plate pids into the sidecar
+        b["plates_pid"] = got.get(c._id) or []
     report["connections_created"] = len(conns)
     report["connections_two_plates"] = len(good)
     report["connections_other"] = len(bad)
@@ -498,6 +600,8 @@ def run(params):
             gap=float(params.get("force_gap", 0.3)),
             threshold=float(params.get("collapse_threshold", 0.01)))
     report["groups"] = group_by_class(good, params, material)
+    if isinstance(report["groups"], dict):
+        report["conn_map"] = report["groups"].get("conn_map")
 
     if params.get("export_nas"):
         out = params["export_nas"]
