@@ -400,6 +400,6 @@ part_id = 1, part_name = "B####_A##########"  →  conn_str = "-1"
 |---|---|
 | 完整 API 文档 | `<ANSA_HOME>/docs/extending/python_api/html/reference/api_ref_ansa/generated/ansa.connections.html` |
 | 函数索引（可搜索） | `<ANSA_HOME>/docs/extending/python_api/html/genindex.html` |
-| 连接数据勘察结论 | `ANSA_MCP/docs/交接_连接能力_2026-11-09.md` |
+| 连接数据勘察结论 | 内部交接文档（含原始项目数据，不随仓库分发）；可复用的结论已并入本文与 `skills/` 的 `references/` |
 | 焊球实体明细 | `car3/_tools/conn_entities.json` |
 | 已验证的 API 与走不通的路 | `skills/ansa-midsurface-mesh/references/ansa-api-verified.md` |

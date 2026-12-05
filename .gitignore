@@ -5,8 +5,8 @@ out/
 .ansa_mcp_state.json
 .ansa_mcp_ledger.json
 
-# 本机生成的 ANSA API 索引（体积大、随安装版本变化）。
-# 打包分发时请附带一份，否则 ansa_api_search 无数据可用。
+# ANSA API 索引（约 6 MB）。仓库里已 force-add 一份 23.1.1 的，方便开箱可用；
+# 本机重建后要不要提交按需决定，别让它悄悄混进别的提交。
 tools/ansa_api_index.json
 
 # Python

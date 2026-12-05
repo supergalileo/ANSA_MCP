@@ -282,14 +282,15 @@ RESULT = run({
 ## 8. 自检
 
 ```bash
-.venv\Scripts\python.exe tests\test_ledger.py    # 离线 35 项
-.venv\Scripts\python.exe tests\test_checks.py    # 离线 25 项，快照/差异/自检的代码契约
-.venv\Scripts\python.exe tests\test_mcp.py       # MCP stdio 契约
+.venv\Scripts\python.exe tests\test_ledger.py      # 离线 47 项
+.venv\Scripts\python.exe tests\test_checks.py      # 离线 25 项，快照/差异/自检的代码契约
+.venv\Scripts\python.exe tests\test_baseline.py    # 离线 7 项；给 out_dir 可断言真实运行结果
+.venv\Scripts\python.exe tests\test_mcp.py         # MCP stdio 契约
 .venv\Scripts\python.exe tests\test_server.py batch     # 会启动 ANSA（batch），占 license
 .venv\Scripts\python.exe tests\test_gui_tools.py        # 会启动 ANSA（gui），占 license
 ```
 
-前三条不占 license，装完先跑它们。后两条各自启动一个实例，跑完自动退出。
+前四条不占 license，装完先跑它们。后两条各自启动一个实例，跑完自动退出。
 
 ---
 
@@ -297,23 +298,22 @@ RESULT = run({
 
 **不做**：四面体/体网格、已有壳网格重划、求解与结果评估。
 
-**连接只做了两类**：螺栓、缝焊。点焊（`SpotweldPoint_Type`）、胶接（`AdhesiveLine_Type`）、
+**连接做了三类**：螺栓（2 RBE2 + CBAR）、缝焊（RBE2 / CBAR / 实体 CHEXA / 四边形共节点）、
+衬套（2 RBE2 + CBUSH）。点焊（`SpotweldPoint_Type`）、胶接（`AdhesiveLine_Type`）、
 包边（`Hemming_Type`）尚未实现——它们的接口与缝焊同源，但没验证过，不要假设能用。
 
-**`ansa_api_search`** 依赖 `tools\ansa_api_index.json`。这个文件不进 git（体积大、随安装版本变化），
-新克隆的仓库里没有，第一次用之前先生成：
+**`ansa_api_search`** 依赖 `tools\ansa_api_index.json`。仓库里已附带一份（按 ANSA 23.1.1 文档生成，
+5 689 条函数，约 6 MB），克隆下来即可搜索；装的不是这个版本就重建，索引不匹配时搜出来的签名会骗人：
 
 ```bash
 python tools\build_api_index.py                          # 自动找本机 ANSA 安装
 python tools\build_api_index.py --ansa-home "%ANSA_HOME%"
 ```
 
-索引也可以放在别处，用环境变量 `ANSA_API_INDEX` 指向它。随包分发的索引按 ANSA 23.1.1
-文档生成（5 689 条函数）；装的不是这个版本就重建，索引不匹配时搜出来的签名会骗人。
+重建会改写这个文件，按需提交。索引也可以放在别处，用环境变量 `ANSA_API_INDEX` 指向它。
 
 ---
 
 ## 10. 版本与变更
 
-版本号就是日期，当前 **2026-11-26**，以 `CHANGELOG.md` 顶部一节为准。
-README / USAGE 不自带版本号，避免三处对不上。
+版本号就是日期，以 `CHANGELOG.md` 顶部一节为准。README / USAGE 不自带版本号，避免三处对不上。

@@ -2,8 +2,32 @@
 
 按时间倒序。每条只写「改了什么、为什么」，不写「优化了体验」这类空话。
 
-**当前版本：2026-11-28**。版本号就是日期，以本文件最上面的一节为准；
+**当前版本：2026-12-05**。版本号就是日期，以本文件最上面的一节为准；
 README / USAGE 不再各自写版本号，改动到这里就同步。
+
+## 2026-12-05
+
+### 结构：取消 `MCPandSKILL/` 包装层，内容回到仓库根
+
+- 11-26 那次 `git mv` 把服务端和四个 skill 收进 `MCPandSKILL/`，本意是「单仓即分发包」。
+  副作用是 GitHub 只在根 / `.github/` / `docs/` 找 README，仓库首页因此变成空白，
+  只好在根上另写一份摘要——两份 README 必然漂移。
+- 现在全部移回根：`ansa_*.py`、`skills/`、`tests/`、`tools/`、`docs/`、`USAGE.md`、
+  `CHANGELOG.md`、`LICENSE`、`requirements.txt`。移动全部识别为重命名，`git log --follow` 仍能回到原始提交。
+- 根 README 直接用原来的详细版（原 `MCPandSKILL/README.md`），删掉另写的首页摘要；
+  相对链接在根目录下逐个校验有效。
+- 分发打包改用 `git archive`（或压缩除 `.git` 外的目录），不再需要中间层。
+- MCP 配置里 `ansa` 服务的 `args` 要指回根路径 `ansa_mcp_server.py`。
+
+### 文档对齐
+
+- `USAGE.md`：版本行去掉写死的日期（此前停在 2026-11-26，落后两版）；
+  `test_ledger` 检查数 35 → 47；自检一节补 `test_baseline.py`；
+  「边界」一节补上衬套——「连接只做了两类」是衬套技能出现前的说法。
+- `README.md`：标题改为 Agent Skills（四个）；测试一节补 `test_checks.py` / `test_baseline.py`；
+  版本行改为指向本文件，不再自带日期。
+- `docs/connectivity_api_survey_2026-11-10.md`：参考资料表里的内部交接文档改为「不随仓库分发」，
+  避免点开 404。
 
 ## 2026-11-28
 

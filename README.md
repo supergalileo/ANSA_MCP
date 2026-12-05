@@ -1,4 +1,4 @@
-# ANSA MCP + Agent Skill
+# ANSA MCP + Agent Skills
 
 用 MCP 客户端（WorkBuddy / Claude Code / Cursor / Codex）直接驱动 **BETA CAE ANSA** 干活：
 查模型、划网格、抽中面、赋厚度、截图、导出求解器文件、执行任意 ANSA Python。
@@ -13,11 +13,11 @@
 > caller can tell "the API returned" apart from "the model actually changed".
 > ANSA 24.1.2 (23.0.0+), Windows, MIT.
 
-**当前版本**：2026-11-28，以 [CHANGELOG.md](CHANGELOG.md) 顶部一节为准。
+**当前版本**：以 [CHANGELOG.md](CHANGELOG.md) 顶部一节为准（版本号即日期，本文不再另写）。
 实测环境 ANSA 24.1.2；随包的 API 索引取自 23.1.1 安装目录（5 689 条函数），
 装的是别的版本就用 `tools/build_api_index.py` 重建，见 [USAGE.md](USAGE.md) 第 9 节。
-2026-11-28 那版新增 `ansa-bushing-connection` 技能（CBUSH/PBUSH 橡胶衬套）与 `partial` 台账状态；
-2026-11-22 那版新增模型状态三工具（`ansa_snapshot` / `ansa_diff` / `ansa_verify`）与 `ansa-seam-weld` 技能。
+最近两版：2026-11-28 新增 `ansa-bushing-connection`（CBUSH/PBUSH 橡胶衬套）与 `partial` 台账状态；
+2026-11-22 新增模型状态三工具（`ansa_snapshot` / `ansa_diff` / `ansa_verify`）与 `ansa-seam-weld` 技能。
 
 ---
 
@@ -381,10 +381,12 @@ RESULT["summary"]["issues"]      # 必须汇报，不能只报成功数
 
 | 批次 | 零件 | 出网格 | 非钣金 / 抽不出中面 | 壳单元 |
 |---|---|---|---|---|
-| 主线（Skin） | 540 | 382（70.7%） | 129 标准件 / 9 未解决 | 1 742 602 |
-| Casting 二遍救援 | 24 | 20 | 4（需人工或质量等效） | 含在上行 |
+| 主线（Skin） | 540 | 382（70.7%） | 129 标准件 / 9 未解决 | — |
+| Casting 二遍救援 | 24 | 20 | 4（需人工或质量等效） | — |
+| **合计交付** | 540 | **402（74.4%）** | 129 标准件 / 9 未解决 | 1 742 602 |
 
-标准件 129 件按件号/中文品名判定，不抽中面；9 件未解决里 4 件是泡沫/贴条类厚壁件。
+标准件 129 件按件号/中文品名判定，不抽中面；402 = 382 主线 + 20 救援；
+9 件未解决里 4 件是泡沫/贴条类厚壁件，需要质量等效而不是中面。
 
 ### 两条网格路线
 
@@ -449,12 +451,13 @@ base.GetEntityCardValues(deck, ent, fields)
 ```bash
 python tests/test_ledger.py          # 离线，不启动 ANSA，不占 license
 python tests/test_checks.py          # 离线，快照/差异/自检的代码契约
+python tests/test_baseline.py        # 离线，基线文件自检；给 out_dir 可断言真实跑完的结果
 python tests/test_mcp.py             # MCP stdio 契约，不启动 ANSA
 python tests/test_server.py batch    # 真实 batch 实例，跑完自动退出
 python tests/test_gui_tools.py       # 真实 gui 实例，验截图/菜单/异步任务
 ```
 
-见 [tests/README.md](tests/README.md)。
+前四条不占 license，装完先跑它们。见 [tests/README.md](tests/README.md)。
 
 ## 已知限制
 

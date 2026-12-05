@@ -5,10 +5,10 @@
   "reproduced_locally": false,
   "not_reproduced_note": "本机没有 540 件源目录（parts/）也没有那次交付的 out/，以下期望值全部抄自文档，未经本机复跑。写入时即标注：任何一项若与文档不符，以文档为准并先更新本文件。",
   "evidence": [
-    "README.md:332-339",
-    "skills/ansa-midsurface-mesh/SKILL.md:226-238",
-    "skills/ansa-midsurface-mesh/references/field-notes.md:220-232",
-    "skills/ansa-midsurface-mesh/references/field-notes.md:238-246"
+    "README.md § 在整车模型上的实测结果（合计交付 402 = 382 主线 + 20 救援）",
+    "skills/ansa-midsurface-mesh/references/field-notes.md § A 553-part and a 540-part body - classification counts",
+    "skills/ansa-midsurface-mesh/references/field-notes.md § Repairing a finished batch: two traps",
+    "skills/ansa-midsurface-mesh/SKILL.md § parallel_batch 的 540 件实测（6 workers / ~30 min）"
   ],
   "measured": {
     "ansa": "24.1.2",
@@ -21,7 +21,7 @@
     "date": "2026-11"
   },
   "partition": {
-    "comment": "field-notes.md:229-232 的四类之和必须等于零件数；这是本基准唯一的内部一致性检查。",
+    "comment": "field-notes.md「A 553-part and a 540-part body」里的四类之和必须等于零件数；这是本基准唯一的内部一致性检查。",
     "skin_done": 382,
     "hardware": 129,
     "casting_rescued": 20,
@@ -43,7 +43,7 @@
     "unique_nas": 402
   },
   "known_gap": {
-    "comment": "README.md:336 的『出网格 382（70.7%）』只算 Skin 主线；加上 Casting 救援的 20 件，交付总数是 402（74.4%）。两个数都对，别混用。",
+    "comment": "README 实测表里「出网格 382（70.7%）」只算 Skin 主线；加上 Casting 救援的 20 件，交付总数是 402（74.4%）。两个数都对，别混用。",
     "skin_ratio": 0.707,
     "overall_ratio": 0.744
   },
@@ -52,7 +52,7 @@
     "comment": "件数是精确断言；壳单元数允许 0.5% 漂移（重新划网格的随机性），超了就算回归。"
   },
   "gates": [
-    "每件的 ansa 路径在全批次内唯一（输出覆盖是静默数据丢失，见 field-notes.md:238-246）",
+    "每件的 ansa 路径在全批次内唯一（输出覆盖是静默数据丢失，见 field-notes.md「Repairing a finished batch」）",
     "每件的 nas 路径在全批次内唯一，且唯一 nas 数 == 交付件数",
     "交付件的壳单元数之和落在 1 742 602 ±0.5%",
     "未解决清单非空时必须逐条列出，不能只报成功数"
