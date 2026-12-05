@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ansa-mcp"
+version = "2026.12.5"
+description = "MCP server driving a live BETA CAE ANSA session over the official IAP protocol, plus agent skills for mid-surface meshing, joints and bushings."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "supergalileo" }]
+keywords = ["ANSA", "CAE", "FEA", "MCP", "Nastran", "body-in-white"]
+classifiers = [
+    "Environment :: Win32 (MS Windows)",
+    "Intended Audience :: Manufacturing",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering",
+]
+dependencies = ["mcp>=1.2.0"]
+
+[project.scripts]
+ansa-mcp = "ansa_mcp_server:main"
+ansa-mcp-doctor = "ansa_doctor:main"
+
+[project.urls]
+Homepage = "https://github.com/supergalileo/ANSA_MCP"
+Source = "https://github.com/supergalileo/ANSA_MCP"
+Changelog = "https://github.com/supergalileo/ANSA_MCP/blob/main/CHANGELOG.md"
+
+[tool.setuptools]
+# The server is a set of top-level modules, not a package: keep the import
+# paths in the MCP config identical whether it runs from a clone or a wheel.
+py-modules = ["ansa_mcp_server", "ansa_iap", "ansa_ledger", "ansa_checks", "ansa_doctor"]
+
+[tool.setuptools.package-data]
+# Nothing to carry: the ANSA API index stays in the repo (see USAGE.md §9)
