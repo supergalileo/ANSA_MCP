@@ -29,7 +29,7 @@
 | `ansa_checks.py` | 快照/差异/自检三项检查的注入代码 |
 | `ansa_iap.py` | IAP 协议实现（重写了官方参考实现） |
 | `ansa_ledger.py` | 写操作幂等台账 |
-| `tests/` | 三层测试，见 [tests/README.md](tests/README.md) |
+| `tests/` | 分层测试（7 个文件，3 个离线零依赖），见 [tests/README.md](tests/README.md) |
 | `docs/` | 设计调研与实测记录（如 [连接建模 API 调研](docs/connectivity_api_survey_2026-11-10.md)） |
 | `tools/switch_ansa.py` | 列出本机 ANSA 安装并切换 MCP 配置里的 `ANSA_HOME` |
 | `tools/build_api_index.py` | 从 ANSA 自带 Sphinx 文档生成 `ansa_api_search` 索引 |
