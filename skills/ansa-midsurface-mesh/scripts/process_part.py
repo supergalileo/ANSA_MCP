@@ -310,9 +310,6 @@ def scripts_dir(params=None):
         candidates.append(os.path.dirname(os.path.abspath(__file__)))
     except NameError:
         pass
-    candidates.append(os.path.join(
-        os.path.expanduser("~"), ".workbuddy", "skills",
-        "ansa-midsurface-mesh", "scripts"))
     here = os.path.abspath(os.getcwd())
     while True:
         candidates.append(os.path.join(here, "skills", "ansa-midsurface-mesh", "scripts"))
@@ -320,6 +317,9 @@ def scripts_dir(params=None):
         if parent == here:
             break
         here = parent
+    candidates.append(os.path.join(
+        os.path.expanduser("~"), ".workbuddy", "skills",
+        "ansa-midsurface-mesh", "scripts"))
     for folder in candidates:
         if folder and os.path.isfile(os.path.join(folder, "nas_checks.py")):
             return folder
