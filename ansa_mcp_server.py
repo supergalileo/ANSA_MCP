@@ -43,7 +43,14 @@ from collections import deque
 from pathlib import Path
 from typing import Any, Iterable
 
-from mcp.server.fastmcp import FastMCP
+try:
+    from mcp.server.fastmcp import FastMCP
+except ModuleNotFoundError as _mcp_error:      # mcp 2.x renamed it to MCPServer
+    raise SystemExit(
+        "This server uses the mcp 1.x API (FastMCP), but %s\n"
+        "Install the pinned version:  pip install 'mcp>=1.2.0,<2'\n"
+        "mcp 2.x migration: https://py.sdk.modelcontextprotocol.io/v2/migration/"
+        % _mcp_error) from _mcp_error
 
 from ansa_iap import IapClient, IapError, IapOutcomeUnknown, connect_with_retry
 from ansa_ledger import (
