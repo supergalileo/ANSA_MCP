@@ -18,8 +18,9 @@
 | `ansa-bolt-connection` | 螺栓实体 → 2 RBE2 + 1 CBAR(PBARL ROD) | 焊接螺母等组合件 |
 | `ansa-bushing-connection` | 橡胶衬套 → 2 RBE2 + 1 CBUSH/PBUSH（零长度或真实长度，K1..K6 自动算） | 橡胶本体的超弹/频变特性 |
 | `ansa-seam-weld` | 焊道管 → seam line → **RBE2 / CBAR / 实体 CHEXA+RBE3 / 四边形共节点** 四种表示 | 点焊、胶接、包边（尚未做） |
+| `ansa-spot-weld` | 焊点库 → 每点实测层数（2T/3T/4T/5T）→ **ACM：CHEXA + RBE3**，建不出的点 RBE2 兜底 | 胶接、包边 |
 
-四个技能各自带 `SKILL.md`（触发词、流程、坑表）和 `scripts/`（可直接 `exec` 的脚本），
+五个技能各自带 `SKILL.md`（触发词、流程、坑表）和 `scripts/`（可直接 `exec` 的脚本），
 细节看技能目录，本文只讲怎么装、怎么验、怎么排错。
 
 ---
@@ -194,7 +195,7 @@ Claude Code 原生路径是 `%USERPROFILE%\.claude\skills\<name>\`。
 
 ---
 
-## 5. 四个技能的最短路径
+## 5. 五个技能的最短路径
 
 ### 5.1 抽中面 + 划网格
 
@@ -283,6 +284,39 @@ RESULT = run({
 同轴的多段橡胶件（胶套 + 轴承）会自动合并成一只衬套。板位、孔缘环、跨距都从网格量，
 不用手输；`origin`/`span` 只用于初始搜索。
 
+### 5.5 焊点连接（ACM）
+
+三步，前两步不占 license：
+
+```bash
+python .../ansa-spot-weld/scripts/spot_audit.py --conn _connections.json \
+    --nas-dir D:/out/mesh --radius 6 --out _spot_audit.json
+```
+
+```python
+# 1) 扫连接库（ANSA 内）
+PARAMS = {"folder": r"D:/refs", "pattern": r"R\d+_.*_WELD\.CATPart",
+          "out_json": r"D:/out/_connections.json"}
+exec(open(r".../ansa-spot-weld/scripts/spot_extract.py", encoding="utf-8").read(), globals())
+
+# 2) 建模（ANSA 内）：层数由 ANSA 投影实测，不是球半径
+PARAMS = {
+    "nas_dir": r"D:/out/mesh", "spots_json": r"D:/out/_spot_audit.json",
+    "probe_xml": r"D:/out/_conns.xml",
+    "rep": "RBE3-HEXA-RBE3", "fallback_rep": "RBE2",
+    "distance": 5.0, "retry_distance": 8.0, "n_max": 5,
+    "export_nas": r"D:/out/spot_ACM.nas", "out_json": r"D:/out/_build.json",
+}
+exec(open(r".../ansa-spot-weld/scripts/spot_build.py", encoding="utf-8").read(), globals())
+```
+
+```bash
+python .../ansa-spot-weld/scripts/spot_verify.py D:/out/spot_ACM.nas
+```
+
+每颗焊点按实测层数挂 2/3/4 块板，出「每个板间隙一块 CHEXA + 每块板一片 RBE3」；
+ACM 建不出的点自动降 RBE2 并逐个列出。`SOLID-NUGGET` 在本版本是同一套实现。
+
 两种模式**刚度等价**（class5 上解出 165.6 / 9913.9 N/mm，五位数字一致）：
 `spanning` 只是把元件拉长到真实板距、网格落在板中面。除非有非得看全长元件的交付规范，
 否则用 `point`。
@@ -350,9 +384,10 @@ python skills\ansa-midsurface-mesh\tests\test_process_part_glue.py
 
 **不做**：四面体/体网格、已有壳网格重划、求解与结果评估。
 
-**连接做了三类**：螺栓（2 RBE2 + CBAR）、缝焊（RBE2 / CBAR / 实体 CHEXA / 四边形共节点）、
-衬套（2 RBE2 + CBUSH）。点焊（`SpotweldPoint_Type`）、胶接（`AdhesiveLine_Type`）、
-包边（`Hemming_Type`）尚未实现——它们的接口与缝焊同源，但没验证过，不要假设能用。
+**连接做了四类**：螺栓（2 RBE2 + CBAR）、缝焊（RBE2 / CBAR / 实体 CHEXA / 四边形共节点）、
+点焊（ACM：CHEXA + RBE3，按实测层数分组）、衬套（2 RBE2 + CBUSH）。
+胶接（`AdhesiveLine_Type`）、包边（`Hemming_Type`）尚未实现——它们的接口与缝焊同源，
+但没验证过，不要假设能用。
 
 **`ansa_api_search`** 依赖 `tools\ansa_api_index.json`。仓库里已附带一份（按 ANSA 23.1.1 文档生成，
 5 689 条函数，约 6 MB），克隆下来即可搜索；装的不是这个版本就重建，索引不匹配时搜出来的签名会骗人：

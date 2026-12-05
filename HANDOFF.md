@@ -41,7 +41,7 @@ ansa_iap.py            IAP 协议层（官方参考实现有 3 个 bug，这里�
 ansa_ledger.py         operation_id 幂等台账（success/pending/unknown/partial/failed）
 ansa_checks.py         快照 / 差异 / 结构自检的注入脚本
 ansa_doctor.py         安装诊断：找 ANSA、校验 mcp.json、打印可粘贴片段
-skills/                四个技能；ansa-midsurface-mesh 是最大的一块
+skills/                五个技能；ansa-midsurface-mesh 是最大的一块
   └─ scripts/nas_checks.py       导出后自证（读 .nas 回来判门禁）
   └─ scripts/material_binding.py  项目材料写入 MAT1 并回读
   └─ scripts/delivery_io.py       staging → 原子发布；失败件进 _failed/
@@ -69,12 +69,15 @@ tools/                 build_api_index.py（API 索引）、switch_ansa.py（切
 | mcp 2.x | CI 全绿（含 stdio 契约），但没有在真人客户端里跑过 |
 | 540 件基线 | 文档推导值，本机没有源模型；`test_baseline.py` 只验证基线与门禁，不复跑网格 |
 | ANSA 23.x | 声明支持，仅在 24.1.2 上实测 |
+| 焊点 ACM 的层数与元素数 | 24.1.2 上实测（2T 1 砖 / 3T 2 砖 / 4T 3 砖）；23.x 未跑 |
+| 焊点 5T | 全量里只有 9 个，样本外推，未单独验 |
 
 ## 6. 待办（按优先级）
 
 1. **`benchmarks/`**：把 540 件数据变成可复现的 20 件子集（合成或脱敏几何 + 期望产出 + 一键脚本）。卡在「哪些模型能脱敏出仓库」。
 2. **版本矩阵**：23.0.0 / 24.1.2 / 25.x 各跑一次 smoke（ping + `ansa_status` + 小网格），做成表格而不是口头声明。
-3. **点焊 / 胶接 / 包边**：`SpotweldPoint_Type`、`AdhesiveLine_Type`、`Hemming_Type`，接口与缝焊同源但未验证。
+3. **胶接 / 包边**：`AdhesiveLine_Type`、`Hemming_Type`，接口与缝焊同源但未验证。
+   点焊已于 2026-12-05 完成（`ansa-spot-weld`），见 CHANGELOG 顶部。
 4. **网页侧**（API 做不了，需管理员）：About 描述仍是单技能文案、topics 为空、Discussions 未开。
 
 ## 7. 踩过的坑（省你半天）
@@ -85,6 +88,11 @@ tools/                 build_api_index.py（API 索引）、switch_ansa.py（切
 - **本机 pip 下载 `files.pythonhosted.org` 只有 ~25 KB/s**，装大包改用镜像 + 本地安装；`pip` 对清华索引会静默返回 none。
 - **ANSA 的 `DEFINED=NO`**：不翻成 YES 就导出，MAT1 会被静默丢掉，PSHELL 仍指向 MID 1。
 - **类型名用 deck 卡名**：Nastran deck 里是 `GRID` 不是 `NODE`。
+- **`ansa_shutdown` 之后本会话的 `mcp__ansa` 工具会消失**：服务端进程随 ANSA 一起退出，
+  工具表被剪掉，重连也拉不回来。要么重开会话，要么用 `ansa64.bat -nogui -nolauncher -exec`
+  直接跑脚本（`--script` + `PARAMS` 注入，路径必须是纯 ASCII，中文目录会被转成 GBK 乱码）。
+- **点焊的 FE 名在 `RealizeConnections` 里被忽略**：必须用
+  `connections.SetDefault(("SpotweldPoint_Type", X))`，否则换名字等于没换。
 
 ## 8. 一个新功能的推荐流程
 
