@@ -762,13 +762,16 @@ def run(params):
             expected_components=int(params.get("expected_components") or 0),
             strict_unused_nodes=bool(params.get("strict_unused_nodes")),
             expected_material=log.get("material_spec"))
-        mesh = gate.get("mesh") or {}
+        # not `mesh`: that name is the ansa.mesh module used further up in this
+        # same function, and rebinding it here makes every earlier `mesh.Mesh` /
+        # `mesh.ReadMeshParams` an UnboundLocalError (22/22 parts died on it).
+        gate_mesh = gate.get("mesh") or {}
         log["export_gate"] = {
             "ok": gate["ok"], "failures": gate["failures"], "notes": gate["notes"],
-            "shells": mesh.get("shells"), "min_edge": mesh.get("min_edge"),
-            "max_edge": mesh.get("max_edge"), "components": mesh.get("components"),
-            "unused_nodes": mesh.get("unused_nodes"),
-            "materials": mesh.get("materials"),
+            "shells": gate_mesh.get("shells"), "min_edge": gate_mesh.get("min_edge"),
+            "max_edge": gate_mesh.get("max_edge"), "components": gate_mesh.get("components"),
+            "unused_nodes": gate_mesh.get("unused_nodes"),
+            "materials": gate_mesh.get("materials"),
         }
         log["nas_verified"] = gate["ok"]
 
