@@ -1,7 +1,7 @@
 # HANDOFF — 接手这个仓库前先读这里
 
 > 给下一个会话（人或 agent）的交接说明。目标：读这一份 + 三个文件，5 分钟内能改代码、能判断改动是否安全。
-> 最后更新：2026-12-05（以 `CHANGELOG.md` 顶部一节为准）
+> 最后更新：2026-12-06（以 `CHANGELOG.md` 顶部一节为准）
 
 ## 0. 当前状态（30 秒版）
 
@@ -9,9 +9,9 @@
 |---|---|
 | 最新提交 | `git log -1` 为准；推送后 CI 四个 job 应为绿（红叉只出现在 12-05 中午 mcp 2.x 兼容那几次尝试） |
 | 技能 | 六个：中面网格 / 螺栓 / 焊缝 / **焊点 ACM** / **胶粘 ACM** / 衬套 |
-| 今天做完 | 焊点（层数由 ANSA 投影实测，2T/3T/4T/5T 分 part）与胶粘（胶厚按 shell gap，按胶型分 part，塌陷砖强制 0.3 mm 并汇报）；连接侧车 `connections.csv` + `--map` 对账门禁；门禁开始认 CPENTA |
-| 实测工作区 | `D:/workbuddySpace/hm/BIW_run_20261205/`（不入库，里面有分类目录、deck、两份成品模型和 README） |
-| 下一步 | 包边、胶接失效表示、benchmarks、版本矩阵 |
+| 今天做完 | 修 `process_part.py` 的 `mesh` 遮蔽 bug（22/22 件全挂）；拿 class5 副车架 STEP 跑通「拆分→中面网格→焊缝 RBE2」全链路：176 单件 / 31 个焊接螺母 / 136 条焊缝 / 63 327 壳 |
+| 实测工作区 | `D:/workbuddySpace/hm/BIW_run_20261205/`（BIW 553）、`D:/workbuddySpace/hm/class5_run_20261206/`（副车架，含 README） |
+| 下一步 | **先修 6.0 的四个工程缺陷**（拆分丢实例、seam_final 不导出 deck、遮蔽类 bug 无自检、批处理无 `--reset`），再回包边 |
 
 ## 1. 先读三个文件
 
@@ -91,8 +91,33 @@ tools/                 build_api_index.py（API 索引）、switch_ansa.py（切
 | 胶型三分 | 是**按几何实测**分的（FOAM / 窄长条 / 胶块），库里没有类型标注；玻璃胶无法识别 |
 | 缝焊的连接侧车 | 采集代码已加，`SeamLine_Type` 是否满足「容器 part id == 连接 id」**未实测**；规则不成立时 `conn_map.with_fe == 0` 并打印 `!!` |
 | 焊点/胶粘侧车 | 20 点 / 20 件子集真跑通过（37 砖、338 砖逐位对平）；**全量 4 734 点还没带侧车重跑过**，已交付的两份 deck 没有侧车 |
+| class5 副车架的网格与焊缝 | 全链路真跑（24.1.2），但材料是假设的 `STEEL_DC04`（E 210000 / ν 0.3 / ρ 7.85e-9），**没有项目材料表**；装配 deck 有 29 条 <1.5 mm 短边（最短 0.266 mm）未处理，源头是焊缝节点插入切壳（壳 +143 与之吻合） |
+| 焊道分块兜底（`seam_chunks`） | 22 条难接焊缝切 97 段，只有 13 段接上；成功率低，别当作最终手段，只在「单板凸台/加强筋」处兜底 |
+| 焊接螺母与橡胶件的处理 | class5 里按接口处理（不进壳网格、不建 CBUSH/CBAR），**这是判断不是验证**：对偶件不在模型内，没有两侧结构可连 |
 
 ## 6. 待办（按优先级）
+
+### 6.0 先修这四个（2026-12-06 实测暴露，都有复现步骤）
+
+1. **`split_step.py` 丢多实例**（最严重，影响所有装配 STEP）
+   29 个 `n_instances > 1` 的件，导出的单件文件里只有 1 个 `MANIFOLD_SOLID_BREP`
+   （复现：`grep -c "=MANIFOLD_SOLID_BREP" out/03_weld_seam/JA10-34-8P8.stp` → 1，而 CSV 里 装配实例=2）。
+   后果：镜像侧几何整块丢失（class5 里 16 个焊道定义各 2 实例，只出了 16 份），
+   31 个紧固件实例也只剩 5 份，只能回整模型按面簇还原。
+   修法：按 NAUO 链把每个实例的 `ITEM_DEFINED_TRANSFORMATION` 复合进导出，
+   或对 `n_instances > 1` 的件在同一文件里复制几何。
+2. **`seam_final.py` 不认 `PARAMS["nas"]`**：源码只用 `probe_xml` / `out_json`，
+   文档说的「writes the deck」并不存在。手工补 `base.OutputNastran` 才拿到 deck。
+   修法：加 `params.get("nas")` 分支 + 导出后跑 `nas_checks`。
+3. **遮蔽类 bug 无自检**：`process_part.py` 里 `mesh = ...` 把模块名盖掉，
+   22 个件全抛 `UnboundLocalError`，而且每个都在 0.7–5 s「干净地」失败，看起来像模型问题。
+   修法：模块级加一条断言（`base`/`mesh`/`batchmesh` 若是模块则禁止同名赋值），
+   或在 CI 里加 `pyflakes`（F811/F823 一类）。
+4. **`parallel_batch` 无 `--reset`**：续跑状态在 `out/_driver/w*.jsonl`，
+   只删 `_progress.jsonl` 不会重跑（会打印 `already recorded N, todo 0`）。今天为此空跑两次。
+   修法：加 `--reset`，或在提示里写明要清理 `_driver`。
+
+### 6.1 之后
 
 1. **包边**：`Hemming_Type`，接口与缝焊同源但未验证。
    点焊（`ansa-spot-weld`）与胶粘（`ansa-adhesive-connection`）已于 2026-12-05 完成。
@@ -129,6 +154,18 @@ tools/                 build_api_index.py（API 索引）、switch_ansa.py（切
   模型侧修好不等于 deck 对了，导出后还要补 MAT1。
 - **胶带不是管**：`CreateCurvesAtTubesCenterLine` 对开口胶带返回空 dict，
   `CurvesFromEntities` 给的是逐面碎片（526 mm 胶带最长曲线 194 mm），拼中线必错。
+- **`mesh` 是模块名，不能当变量**：`process_part.py` 的 `run()` 里写 `mesh = gate.get("mesh")`
+  就把模块盖成局部变量，同一函数前面所有 `mesh.Mesh` 全部 `UnboundLocalError`。
+  这类遮蔽在 22 个件上表现为「0.7 秒干净失败」，最容易误判成模型不可网格化。
+- **整模型 STEP 导入 165–171 s，且 `base.Open` 替换数据库**：CAD 与装配网格不能同时持有。
+  要「看 CAD 的实例位置」就必须先导出 deck 再重开 CAD，否则装配结果被冲掉。规划好顺序再动手。
+- **同一零件的多个实例挂在一个 PSHELL 下**：ANSA 导入 STEP 后 177 个属性对应的是
+  **定义**不是实例；要实例位置只能按面簇包围盒邻接做并查集还原（class5 还原出 31 个螺母、
+  127 个焊道簇）。分类时注意 `welding` 是焊道不是紧固件，第一版把两者混在一起，表就多出 127 行。
+- **单一材料被写成 N 个 MAT1**：一件一个 MAT1，数值相同也会让 `nas_checks` 判
+  「无法证明是同一材料」。装配交付前合并成一个（回读 PSHELL 的 MID1/MID2/MID3 确认只指 1）。
+- **装配后新出现的短边不一定是网格差**：焊缝/螺栓节点插进壳边会把壳切短（class5：29 条 <1.5 mm，
+  壳数 +143）。逐件查干净、装配后才有 → 先怀疑连接插入，别回头重划网格。
 
 ## 8. 一个新功能的推荐流程
 
