@@ -7,6 +7,17 @@ README / USAGE 不再各自写版本号，改动到这里就同步。
 
 ## 2026-12-07
 
+### 记：`split_instances` 的自造 STEP fixture 喂给 ANSA 会崩，别拿它做导入实测
+
+本轮验证 `ansa_open` 时把 `test_split_instances.build_step()` 的输出直接导进 ANSA：
+**24.1.2 与 25.0.0 都在翻译进度 ~25 % 处访问违例退出**
+（`ANSA stopped working due to an unhandled error(-1073741819)`，装目录下留 `.dmp`）。
+12-07 那条「自造 60 mm 立方体 × 2 位置，ANSA 24.1.2 导入 2 PSHELL / 12 面」的结果
+用**当前**这份 fixture 复现不出来，所以测试文件顶部的「valid enough for ANSA to import」
+已经不成立，改成了明确警告。离线用例只把文件当文本读，不受影响；要做导入实测得用真 CAD。
+顺带：这个崩溃正好验证了本轮「ANSA 崩了要说崩了」那条——旧输出只会说
+`ANSA is not reachable`，现在会报 pid 已消失 + 日志路径。
+
 ### 修：`ANSA_HOME` 不设/设错就起不来，尽管机器上装着两套 ANSA
 
 服务端的兜底是写死的 `C:\Program Files\BETA_CAE_Systems\ansa_v23.0.0`。本机装在

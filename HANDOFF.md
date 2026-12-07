@@ -197,6 +197,8 @@ tools/                 build_api_index.py（API 索引）、switch_ansa.py（切
   导入静默失败是常见事故，所以现在空模型报 `empty`；新增检查项也要按这个来。
 - **`ANSA_HOME` 指错比没设更坑**：写死的兜底路径让人以为是「没装 ANSA」。
   发现逻辑统一在 `ansa_doctor.collect_installations`，服务端和 doctor 必须共用一份。
+- **`split_instances` 的自造 STEP 不能喂 ANSA**：24.1.2 / 25.0.0 都在翻译 ~25 % 处
+  访问违例崩溃（`-1073741819`）。离线测试只当文本读，不受影响；导入实测用真 CAD。
 
 ## 8. 一个新功能的推荐流程
 

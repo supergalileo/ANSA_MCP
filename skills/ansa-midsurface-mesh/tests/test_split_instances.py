@@ -9,8 +9,15 @@ JA10-34-8P8.stp` returned 1 while the CSV said 装配实例=2).
 
 The fixture below is generated, not copied from a customer model: one 60 mm box,
 one product, two `CONTEXT_DEPENDENT_SHAPE_REPRESENTATION` entries that place it
-at (0,0,0) and (100,0,0). It is a valid enough STEP for ANSA to import, so the
-same fixture can be used for the manual check.
+at (0,0,0) and (100,0,0).
+
+**Do not feed this file to ANSA.** Measured 2026-12-07: importing it hard-crashes
+both 24.1.2 and 25.0.0 at ~25 % of the translator progress
+(`ANSA stopped working due to an unhandled error(-1073741819)`, dump written next
+to the install). The unit checks here read the file as text and never start ANSA,
+which is why they are unaffected; a manual import check needs a real CAD file.
+The earlier note that it was "valid enough for ANSA to import" was not
+reproducible with this fixture.
 
     python skills/ansa-midsurface-mesh/tests/test_split_instances.py
 """
