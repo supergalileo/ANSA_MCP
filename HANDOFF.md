@@ -136,6 +136,18 @@ tools/                 build_api_index.py（API 索引）、switch_ansa.py（切
 
 ## 7. 踩过的坑（省你半天）
 
+- **复制的 BREP 表示必须有自己的一条 `SHAPE_REPRESENTATION_RELATIONSHIP`**：
+  把一个新 `ADVANCED_BREP_SHAPE_REPRESENTATION` 挂进 product 的 `items` 还不够，
+  ANSA 会静默只认第一个 body（class5 实测：文件里 2 个 `MANIFOLD_SOLID_BREP`，
+  导入只得 1 PSHELL / 6 面）。改 context 也没用，补 SRR 才有 2 PSHELL / 12 面。
+  自造 fixture 若 `items` 里只有 BREP 表示，会绕过这个条件给假绿灯 ——
+  fixture 里得放一个 `AXIS2_PLACEMENT` 在前面，像 CATIA 那样。
+- **一个 product 的几何位置不在几何里，在 `CONTEXT_DEPENDENT_SHAPE_REPRESENTATION`**：
+  源文件对该 product 只有一个 BREP 表示，N 个位置靠 N 条 CDSR。
+  `instance_transforms()` 只记第一个到达的变换（分类要的就是这个，别改），
+  导出走 `instance_placements()`。
+- **`seam_final` 的 `nas` 参数会读回文件数 RBE2**：deck 里 RBE2 少于模型的
+  双节点 RBE2 就抛 `MCP_VERIFY_FAILED:`，这是有意为之，不是误报。
 - **GitHub CI 装最新依赖**：mcp 2.x 会顶掉 1.x；锁版本要写在 `requirements.txt` 里，不能只靠本机环境。
 - **`bash -e` 会让「预期非 0 退出码」的测试步骤直接失败**：捕获退出码前先 `set +e`。
 - **文件编码/行尾**：仓库里混有 CRLF/LF，`git add` 会提示；功能不受影响，不要为了消除提示批量重写文件。

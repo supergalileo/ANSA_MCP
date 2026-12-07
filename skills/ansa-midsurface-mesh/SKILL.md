@@ -114,9 +114,13 @@ representation once (with one baked transform) drops every other position
 silently: on class5, 16 weld beads with 2 instances each produced 16 files
 holding half the geometry, and 31 fastener instances came out as 5 files. The
 extra copies get fresh entity ids, their own BREP representation appended to the
-product's `SHAPE_REPRESENTATION` items, and their own baked transform. The CSV
-column **导出实例** is what actually went into each file - it equals 装配实例
-unless a placement could not be resolved, in which case the row is flagged.
+product's `SHAPE_REPRESENTATION` items **and their own
+`SHAPE_REPRESENTATION_RELATIONSHIP`** - measured on class5, a copy that is listed in
+`items` but not bridged by a relationship imports as nothing (2 `MANIFOLD_SOLID_BREP`
+in the file, 1 PSHELL / 6 faces in ANSA; the relationship brings it to 2 PSHELL /
+12 faces). Each copy is then baked with its own transform. The CSV column
+**导出实例** is what actually went into each file - it equals 装配实例 unless a
+placement could not be resolved, in which case the row is flagged.
 
 **A part that mixes sheet metal with welded tubes is split by default.** A
 tailgate cross-member arrived as one PRODUCT holding 128 solids: one 646-face

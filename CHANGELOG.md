@@ -25,6 +25,32 @@ README / USAGE 不再各自写版本号，改动到这里就同步。
 修复后 2 PSHELL / 12 面，`base.BoundBox` = `[0,0,0, 160,60,60]`，6 个面的 min_x > 50。
 单实例件仍为 1 份、1 PSHELL。
 
+**真实模型的第二次修复：副本还需要一条 SRR 桥接。** 拿 class5（51 MB / 45 产品 /
+177 实体 / 79 实例）重拆，`JA10-34-8P8.stp` 文件里确实有 2 个
+`MANIFOLD_SOLID_BREP`，ANSA 却只建 1 个 body / 6 面 —— CATIA 风格的文件里，
+product 表示的 `items` 前面还有 `AXIS2_PLACEMENT` 之类的项，光把副本 BREP 表示
+挂进 `items` 不够。逐项实验（只加 SRR / 只改 context / 两者都加）：
+
+| 变体 | ANSA 结果 |
+|---|---|
+| 只把副本挂进 `items` | 1 PSHELL / 6 面（静默丢） |
+| 只把副本 context 改成原 context | 1 PSHELL / 6 面 |
+| 补一条 `SHAPE_REPRESENTATION_RELATIONSHIP(shell, 副本)` | **2 PSHELL / 12 面** |
+
+所以复制时同时克隆原 SRR（名称/描述照抄，两端换成 shell 与副本）。自造的
+fixture 原本 `items` 里只有 BREP 表示，恰好绕过了这个条件，给了假绿灯；fixture
+已改成 `(#56,#16)`（placement 在前），并加了
+`test_copied_rep_has_relationship` 断言「每个 BREP 表示都有对应 SRR」。
+
+class5 全量重拆（176 件，34.5 s）：装配实例总数 **227**（修复前口径 176），
+29 个多实例件（25×2、2×4、1×10、1×12）全部与「导出实例」列一致。ANSA 实测三条路径：
+
+| 文件 | 实例 | ANSA 结果 |
+|---|---|---|
+| `03_weld_seam/JA10-34-8P8.stp` | 2 | 2 PSHELL / 12 面 / bbox x 232→280 |
+| `03_weld_seam/JA10-34-8Z1__s01.stp`（拆分件） | 2 | 2 PSHELL / 8 面 |
+| `02_fastener/HXM113-0800.stp` | 12 | 12 PSHELL |
+
 ### 修：`seam_final.py` 不认 `PARAMS["nas"]`，文档说的「writes the deck」不存在
 
 `run()` 只写 `probe_xml` / `out_json`，每个用例都得手工补 `base.OutputNastran`。

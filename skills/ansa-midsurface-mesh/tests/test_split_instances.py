@@ -83,7 +83,12 @@ def build_step(shift=100.0):
     e(12, "PRODUCT_DEFINITION('design','',#11,#4)")
     e(13, "PRODUCT_DEFINITION_SHAPE('','',#12)")
     e(14, "SHAPE_DEFINITION_REPRESENTATION(#13,#15)")
-    e(15, "SHAPE_REPRESENTATION('BEAD',(#16),#5)")
+    # CATIA puts the placement in `items` ahead of the BREP representation.
+    # Reproducing that matters: with only the BREP rep in the list, ANSA imports
+    # a copy that has no SHAPE_REPRESENTATION_RELATIONSHIP anyway (see
+    # `test_copied_rep_has_relationship`), so the fixture would give a false
+    # green on the defect that class5 exposed.
+    e(15, "SHAPE_REPRESENTATION('BEAD',(#56,#16),#5)")
     e(16, "ADVANCED_BREP_SHAPE_REPRESENTATION('',(#17),#5)")
     e(17, "MANIFOLD_SOLID_BREP('BEAD_SOLID',#18)")
 
@@ -292,6 +297,34 @@ def test_rep_items_point_at_both_bodies():
         check("the shape representation lists both", listed == 2, str(listed))
 
 
+def test_copied_rep_has_relationship():
+    """Every BREP representation must be bridged to the product representation.
+
+    Measured on class5 / ANSA 24.1.2: a copied BREP rep that is listed in
+    `items` but has no SHAPE_REPRESENTATION_RELATIONSHIP imports as nothing -
+    two MANIFOLD_SOLID_BREP in the file, one body in ANSA (6 faces instead of
+    12). The relationship is what the importer follows.
+    """
+    mod = load_module()
+    with tempfile.TemporaryDirectory() as td:
+        src = Path(td) / "two.stp"
+        src.write_text(build_step(), encoding="latin-1")
+        out = Path(td) / "out"
+        with redirect_stdout(io.StringIO()):
+            mod.split(str(src), str(out), verbose=False)
+        step = sorted(out.rglob("*.stp"))[0]
+        text = step.read_text(encoding="latin-1")
+        reps = [int(m.group(1)) for m in
+                re.finditer(r"#(\d+)=ADVANCED_BREP_SHAPE_REPRESENTATION", text)]
+        srr = [line for line in text.splitlines()
+               if "SHAPE_REPRESENTATION_RELATIONSHIP(" in line]
+        check("two BREP reps in the file", len(reps) == 2, str(reps))
+        bridged = [r for r in reps if any("#%d)" % r in s for s in srr)]
+        check("both BREP reps have a relationship", len(bridged) == 2,
+              "reps=%s srr=%d" % (reps, len(srr)))
+        check("relationship count is not inflated", len(srr) == 2, str(len(srr)))
+
+
 def test_single_instance_is_untouched():
     """A part used once must still be written once, with its original ids."""
     mod = load_module()
@@ -337,6 +370,7 @@ def main():
         test_placements_detects_both()
         test_split_writes_two_bodies()
         test_rep_items_point_at_both_bodies()
+        test_copied_rep_has_relationship()
         test_single_instance_is_untouched()
         test_clone_rewrites_only_internal_refs()
         test_bake_ids_skips_vector()

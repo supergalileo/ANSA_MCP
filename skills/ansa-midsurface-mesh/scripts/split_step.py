@@ -546,14 +546,35 @@ def add_rep_items(table, rep_id, item_ids):
     return table
 
 
-def replicate_instances(table, keep_ids, geo_ids, geo, shell, later_mats):
+def add_relationship(table, src_srr_id, shell, new_rep, next_id):
+    """Clone a SHAPE_REPRESENTATION_RELATIONSHIP so it bridges `shell` -> `new_rep`.
+
+    This is not optional. Measured on class5 (ANSA 24.1.2): a copied BREP
+    representation appended to the product's `items` **without** its own
+    relationship imports as nothing - the file has two `MANIFOLD_SOLID_BREP` and
+    ANSA builds one body / 6 faces. Adding the one line gives 2 PSHELL / 12 faces
+    with the second body at the right place; pointing the copy at the original
+    context instead changes nothing. The relationship is what an importer follows
+    from the product representation to a geometry representation.
+    """
+    raw = table.get(src_srr_id)
+    if raw is None:
+        return next_id, None
+    a = arg_split(raw)
+    if len(a) < 2:
+        return next_id, None
+    table[next_id] = "SHAPE_REPRESENTATION_RELATIONSHIP(%s,%s,#%d,#%d)" % (
+        a[0], a[1], shell, new_rep)
+    return next_id + 1, next_id
+
+
+def replicate_instances(table, keep_ids, geo_ids, geo, shell, later_mats, srr=None):
     """One geometry copy per extra assembly placement, each baked, one table.
 
     `table` must already hold the first placement, baked. The first copy keeps
     the original ids; every further copy gets fresh ids from `clone_geometry`
-    plus its own BREP representation, which is appended to the product's
-    SHAPE_REPRESENTATION `items`. That list is exactly what an importer walks:
-    one BREP entry = one body, so N placements need N entries.
+    plus its own BREP representation - appended to the product's
+    SHAPE_REPRESENTATION `items` **and** bridged by a cloned relationship.
 
     Returns (table, ids).
     """
@@ -574,8 +595,22 @@ def replicate_instances(table, keep_ids, geo_ids, geo, shell, later_mats):
             solids_k = [j for j in ids_k
                         if etype(table.get(j, "")) == "MANIFOLD_SOLID_BREP"]
             add_rep_items(table, shell, solids_k)
+        elif geo in mapping:
+            new_rep = mapping[geo]
+            add_rep_items(table, shell, [new_rep])
+            if srr:
+                next_id, srr_new = add_relationship(table, srr, shell, new_rep, next_id)
+                if srr_new:
+                    all_ids.add(srr_new)
         else:
-            add_rep_items(table, shell, [mapping[geo]])
+            # Mixed part split by body: `geo_ids` is one solid's closure and the
+            # shared BREP representation that holds it is outside the copy. The
+            # new solid goes into that same representation, which `restrict_rep`
+            # has already trimmed to this one body - it already has a
+            # relationship, so no bridge is needed.
+            solids_k = [j for j in ids_k
+                        if etype(table.get(j, "")) == "MANIFOLD_SOLID_BREP"]
+            add_rep_items(table, geo, solids_k)
         bake_ids(table, ids_k, m)
         all_ids |= ids_k
     return table, all_ids
@@ -1104,8 +1139,10 @@ def split(src, out_dir, dry_run=False, keep_local=False, min_solids=1,
         # no geometry at all - the mirrored half of a weld bead disappears with
         # no error. The extra copies go into the same file.
         if len(mats) > 1 and not keep_local:
+            srr_id = (idx["srr_geo"].get(p["shell"]) or (None, None))[0]
             table, ids = replicate_instances(table, p["ids"], p["geo_ids"],
-                                             p["geo"], p["shell"], mats[1:])
+                                             p["geo"], p["shell"], mats[1:],
+                                             srr=srr_id)
             p["copied_instances"] = len(mats)
         elif p["n_instances"] > 1 and not keep_local:
             p["instance_warning"] = ("装配实例 %d，但只找到 %d 个变换；"
