@@ -48,9 +48,10 @@ python ansa_doctor.py --json       # 机器可读
 python ansa_doctor.py --local-only --root D:\Programs   # 只扫指定目录
 ```
 
-它按 `ANSA_HOME` → 注册表 `BETA_CAE_Systems` → `PATH` → 常见安装目录的顺序找
-`ansa64.bat`，列出所有版本（新版本在前，缺 `ansa64.bat` 的标 BAD），再检查
-`mcp.json` 里的 `ansa` 条目：命令、脚本路径、`ANSA_HOME` 是否有效。
+它按 `ANSA_HOME` → 注册表 `BETA_CAE_Systems` → `PATH` → 各盘 `BETA_CAE_Systems\ansa*`
+→ `mcp.json` 里 `ansa` 条目的 `ANSA_HOME` 的顺序找 `ansa64.bat`，列出所有版本（新版本在前，
+缺 `ansa64.bat` 的标 BAD），再检查条目本身：命令、脚本路径、`ANSA_HOME` 是否有效。
+`ANSA_HOME` 只在真的有 `ansa64.bat` 时才算数，所以指错的旧值不会让报告说「没装 ANSA」。
 退出码 0 = 可直接用；1 = 找到 ANSA 但配置要改；2 = 没找到 ANSA。
 
 它只读不写，不会改你的配置——打印出的片段要你自己粘。
@@ -343,7 +344,8 @@ ACM 建不出的点自动降 RBE2 并逐个列出。`SOLID-NUGGET` 在本版本�
 |---|---|---|
 | `ModuleNotFoundError: mcp` | 用了系统 Python | `command` 指向 `.venv\Scripts\python.exe` |
 | `ModuleNotFoundError: mcp.server.fastmcp` | 服务端是旧版（只认 1.x），而环境里是 mcp 2.x | 更新到最新代码；本版同时支持 1.x `FastMCP` 与 2.x `MCPServer` |
-| `ansa_status` 找不到 ANSA | `ANSA_HOME` 没设或指错 | 确认目录下有 `ansa64.bat` |
+| `ansa_status` 找不到 ANSA | `ANSA_HOME` 没设或指错 | 先跑 `python ansa_doctor.py`：服务端与 doctor 用同一套发现逻辑，设了错值也会自动落到能用的安装上 |
+| `ansa_launch` 报 `ansa64.bat not found` | 自动发现也没扫到（装在网络盘/非标准目录） | 把 `ANSA_HOME` 指到含 `ansa64.bat` 的目录，再跑一次 doctor 确认 |
 | 启动就崩 / 中文路径 | ANSA 读不了非 ASCII 路径 | 模型和输出都放纯英文目录 |
 | `RealizeConnections` 报成功但没元素 | 它不校验 FE 名称，未知名字静默回落 RBE2 | 看元素计数，不看返回值 |
 | 焊缝实体模式返回 0 | 连接卡 `W`（宽度）默认 0 | 先设 `W = 焊道直径` |

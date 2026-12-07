@@ -145,7 +145,7 @@ python ansa_doctor.py
 
 | 变量 | 默认值 | 说明 |
 |---|---|---|
-| `ANSA_HOME` | 编译期兜底 `C:\Program Files\BETA_CAE_Systems\ansa_v23.0.0` | ANSA 安装目录，**每台机器必须显式设置** |
+| `ANSA_HOME` | 未设置时自动发现（注册表 `BETA_CAE_Systems` → `PATH` → 各盘 `BETA_CAE_Systems\ansa*`），最后兜底 `C:\Program Files\BETA_CAE_Systems\ansa_v23.0.0` | ANSA 安装目录（必须含 `ansa64.bat`）。设了就用，但**只认真的有 `ansa64.bat` 的值**——指错的旧值不会挡住自动发现 |
 | `ANSA_MCP_TIMEOUT` | `600` | 单次脚本执行的默认超时（秒） |
 | `ANSA_MCP_RESULT_LIMIT` | `120000` | 返回结果的最大字符数 |
 | `ANSA_MCP_WORKSPACE` | 未设置 | 设置后所有写出路径必须落在该目录内 |
@@ -159,13 +159,13 @@ python ansa_doctor.py
 | `ansa_launch` | 启动 ANSA（`gui` / `batch`），可顺带导入文件 |
 | `ansa_attach` | 接管一个自己手动启动的 ANSA（需带 `-listenport`） |
 | `ansa_shutdown` | 退出本服务启动的实例；外部实例只断开不退出 |
-| `ansa_open` | 导入文件，按扩展名自动选导入器；`merge=false` 需 `confirm=true` |
-| `ansa_save` | 保存 `.ansa`；目标已存在需 `overwrite=true` |
-| `ansa_export` | 导出求解器文件；目标已存在需 `overwrite=true` |
+| `ansa_open` | 导入文件，按扩展名自动选导入器。求解器 deck（`.nas`/`.inp`/…）有真 `merge`；CAD 与 `.ansa` 走 `base.Open`，**整库替换**，模型非空时必须 `confirm=true` |
+| `ansa_save` | 保存 `.ansa`；目标已存在需 `overwrite=true`；写完回读字节数，0 字节算失败 |
+| `ansa_export` | 导出求解器文件；目标已存在需 `overwrite=true`；写完回读字节数，0 字节算失败 |
 | `ansa_model_info` | 模型统计；`detail=true` 按类型聚合属性/材料/零件 |
 | `ansa_snapshot` | 给当前模型拍照：实体数、单元→属性映射、属性表（厚度/材料） |
 | `ansa_diff` | 与快照逐单元比对：增 / 删 / **改属性**，附样本 id |
-| `ansa_verify` | 结构自检：`counts` / `props` / `mats` / `rbe` / `free` / `quality`，外加 `native`（调 ANSA Checks Manager，仅供参考不算门槛） |
+| `ansa_verify` | 结构自检：`counts` / `props` / `mats` / `rbe` / `free` / `quality`，外加 `native`（调 ANSA Checks Manager，仅供参考不算门槛）。空模型（无 SHELL/SOLID/CBAR）各项返回 `empty` 而不是 `pass` |
 | `ansa_list_entities` | 列出某类实体的 id / 名称 / 指定字段 |
 | `ansa_get_entity_values` | 读单个实体的完整编辑卡 |
 | `ansa_mesh` | 划网格（`batch` 批处理生成器，或 free/best/map） |

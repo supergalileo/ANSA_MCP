@@ -7,7 +7,8 @@ run casually; the rest start ANSA and consume a licence.
 |---|---|---|---|
 | `test_ledger.py` | no | <1 s | idempotency ledger, OUTCOME_UNKNOWN / PARTIAL / MCP_PRECONDITION classification, strict booleans, evidence formatting (47 checks) |
 | `test_checks.py` | no | <1 s | snapshot/diff/verify generated-script contract: parses, ends with an expression, 3D area formula, no stray `%` (25 checks) |
-| `test_doctor.py` | no | <1 s | install discovery (env / registry / PATH / roots), version ordering, `mcp.json` entry validation, paste-ready snippet (16 checks) |
+| `test_doctor.py` | no | <1 s | install discovery (env / registry / PATH / roots / drive scan / config `ANSA_HOME`), version ordering, `mcp.json` entry validation, paste-ready snippet (20 checks) |
+| `test_launch_home.py` | no | <1 s | `resolve_ansa_home()`: usable `ANSA_HOME` wins, a stale one must not shadow a real install, discovery failure falls back, the error names the doctor (9 checks) |
 | `test_mcp.py` | no | ~3 s | MCP stdio handshake, tool list, a read-only tool call |
 | `test_shadowing_check.py` | no | <1 s | `tools/check_shadowing.py`: an F823-class bug (a function reads a module, then assigns to the same name) is reported; assign-then-read, parameters and `global` are not. Also asserts the repository itself has zero hits (13 checks) |
 | `test_baseline.py` | no | <1 s | executable baselines: `baselines/midsurface_540.json` (doc-derived, 7 checks) and `baselines/gemo_95.json` (measured here, 10 checks). Part/shell counts, Casting passes, hardware breakdown, PSHELL thickness read from the delivered decks, shared-output gates; `--selftest` (18 checks) proves the gates fire on drift |
@@ -22,6 +23,7 @@ Run from the repository root with the interpreter that has `mcp` installed:
 python tests/test_ledger.py          # offline, no licence
 python tests/test_checks.py          # offline, no licence
 python tests/test_doctor.py          # offline, no licence
+python tests/test_launch_home.py     # offline, no licence
 python tests/test_mcp.py             # stdio contract, no licence
 python tests/test_shadowing_check.py # module-shadowing gate (F823 class), no licence
 python tools/check_shadowing.py      # the gate itself over the whole repo

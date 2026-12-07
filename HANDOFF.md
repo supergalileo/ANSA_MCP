@@ -9,7 +9,7 @@
 |---|---|
 | 最新提交 | `git log -1` 为准；推送后 CI 四个 job 应为绿（红叉只出现在 12-05 中午 mcp 2.x 兼容那几次尝试） |
 | 技能 | 六个：中面网格 / 螺栓 / 焊缝 / **焊点 ACM** / **胶粘 ACM** / 衬套 |
-| 今天做完（12-07） | 修完 6.0 的四项：拆分多实例丢几何、`seam_final` 不导出 deck、遮蔽无自检（新增 `tools/check_shadowing.py` + CI）、`parallel_batch --reset`。拆分修复经 ANSA 24.1.2 实测（双位置文件 2 PSHELL / 12 面 / bbox 160 mm） |
+| 今天做完（12-07） | 修完 6.0 的四项：拆分多实例丢几何、`seam_final` 不导出 deck、遮蔽无自检（新增 `tools/check_shadowing.py` + CI）、`parallel_batch --reset`。拆分修复经 ANSA 24.1.2 实测（双位置文件 2 PSHELL / 12 面 / bbox 160 mm）。**第二轮全量审查又修六处**：`ANSA_HOME` 自动发现（连同 doctor 扫盘 + 认配置）、导出/保存回读字节数、`ansa_shutdown` 从未优雅退出（`session` 未注入）、`ansa_open` 对 CAD/`.ansa` 的 `merge` 假承诺（实为整库替换，现需 `confirm`）、空模型 `verify` 报 `pass`、ANSA 崩溃只说「连不上」 |
 | 上一次实测工作区 | `D:/workbuddySpace/hm/BIW_run_20261205/`（BIW 553）、`D:/workbuddySpace/hm/class5_run_20261206/`（副车架，含 README）—— 本机已清，需要时重新生成 |
 | 下一步 | 6.1 的**包边**（`Hemming_Type`，接口与缝焊同源但未验证）；class5 的 176 个单件需要用修好的 `split_step` **重拆一遍**（旧的丢了一半镜像实例） |
 
@@ -31,6 +31,7 @@ python tests/test_ledger.py                        # 47 checks
 python tests/test_checks.py                        # 25 checks
 python tests/test_baseline.py                      # 7 checks
 python tests/test_doctor.py                        # 16 checks
+python tests/test_launch_home.py                   # 9 checks（ANSA_HOME 解析）
 python tests/test_shadowing_check.py               # 13 checks
 python tests/test_mcp.py                           # stdio 契约，22 工具
 python tools/check_shadowing.py                    # 模块名遮蔽（F823 类），应为 0 hit
@@ -136,8 +137,7 @@ tools/                 build_api_index.py（API 索引）、switch_ansa.py（切
 
 ## 7. 踩过的坑（省你半天）
 
-- **复制的 BREP 表示必须有自己的一条 `SHAPE_REPRESENTATION_RELATIONSHIP`**：
-  把一个新 `ADVANCED_BREP_SHAPE_REPRESENTATION` 挂进 product 的 `items` 还不够，
+- **复制的 BREP 表示必须有自己的一条 `SHAPE_REPRESENTATION_RELATIONSHIP`**：  把一个新 `ADVANCED_BREP_SHAPE_REPRESENTATION` 挂进 product 的 `items` 还不够，
   ANSA 会静默只认第一个 body（class5 实测：文件里 2 个 `MANIFOLD_SOLID_BREP`，
   导入只得 1 PSHELL / 6 面）。改 context 也没用，补 SRR 才有 2 PSHELL / 12 面。
   自造 fixture 若 `items` 里只有 BREP 表示，会绕过这个条件给假绿灯 ——
@@ -186,6 +186,17 @@ tools/                 build_api_index.py（API 索引）、switch_ansa.py（切
   「无法证明是同一材料」。装配交付前合并成一个（回读 PSHELL 的 MID1/MID2/MID3 确认只指 1）。
 - **装配后新出现的短边不一定是网格差**：焊缝/螺栓节点插进壳边会把壳切短（class5：29 条 <1.5 mm，
   壳数 +143）。逐件查干净、装配后才有 → 先怀疑连接插入，别回头重划网格。
+- **裸 `client.execute` 没有前导**：`session` / `base` / `constants` 只在 `_build_script()`
+  里注入。退出脚本写过 `session.Quit(0)`，每次 `NameError` 被 `except` 吞掉 →
+  `exited_gracefully` 恒 false、一律 `taskkill /F`。要么用 `_build_script`，要么脚本内自己 import。
+- **`base.Open()` 没有 `model_action`，打开即整库替换**（实测 8 个 GRID → 4 个）。
+  `merge` 只对 `Input<Nastran|Abaqus|...>` 有意义；CAD / `.ansa` 想不毁模型只能 `confirm` 门禁。
+- **`Output*` 的返回码不能当成功判据**：`OutputAbaqus(目录)` 回 0 且什么都不写，
+  `SaveAs` 也回 0 但确实写成功。判据只有「文件存在且非空」。
+- **空模型上自检会全绿**：0 个单元时 `props/mats/rbe/free/quality` 都叫 `pass`。
+  导入静默失败是常见事故，所以现在空模型报 `empty`；新增检查项也要按这个来。
+- **`ANSA_HOME` 指错比没设更坑**：写死的兜底路径让人以为是「没装 ANSA」。
+  发现逻辑统一在 `ansa_doctor.collect_installations`，服务端和 doctor 必须共用一份。
 
 ## 8. 一个新功能的推荐流程
 
