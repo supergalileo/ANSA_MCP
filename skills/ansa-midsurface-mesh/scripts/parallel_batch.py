@@ -37,6 +37,12 @@ Layout it creates under `--out`:
 
 Finish with a normal `process_folder` call on the same `--out` (limit 0) to write
 the summary: it reads `_progress.jsonl`, which this driver appends to.
+
+Re-running the same `--out` **continues**: parts with a status record are skipped.
+The state lives in two places - `<out>/_progress.jsonl` (merged) and
+`<out>/_driver/wN.jsonl` (per worker) - and deleting only the merged one does
+nothing, because the workers' journals still mark every part finished. Pass
+`--reset` to clear both and process the whole folder again.
 """
 
 import argparse
@@ -137,6 +143,27 @@ def finished_parts(progress_files):
             if rec.get("status"):
                 seen.add(rec.get("part"))
     return seen
+
+
+def reset_state(out, drv):
+    """Delete every resume record so the next run treats all parts as new.
+
+    Continuation reads two places: the merged `<out>/_progress.jsonl` and the
+    per-worker `<drv>/wN.jsonl` journals. Deleting only the merged file *looks*
+    like a reset but still prints `already recorded N, todo 0`, because each
+    worker's own journal keeps its parts finished. Both have to go. The slice
+    folders are left alone - they are the evidence of the previous run.
+    """
+    victims = [os.path.join(out, "_progress.jsonl")]
+    if os.path.isdir(drv):
+        victims += [os.path.join(drv, f) for f in os.listdir(drv)
+                    if f.startswith("w") and f.endswith(".jsonl")]
+    cleared = 0
+    for path in victims:
+        if os.path.isfile(path):
+            os.remove(path)
+            cleared += 1
+    return cleared
 
 
 # base.Open dispatches on the extension, so any CAD format the project
@@ -270,6 +297,9 @@ def main():
                     help="seconds without progress before a worker counts as dead")
     ap.add_argument("--max-restarts", type=int, default=3)
     ap.add_argument("--limit", type=int, default=0, help="cap parts per worker")
+    ap.add_argument("--reset", action="store_true",
+                    help="clear the resume state (_progress.jsonl and "
+                         "_driver/w*.jsonl) and process every part again")
     args = ap.parse_args()
 
     # Every path below is handed to a worker whose cwd is that worker's slice
@@ -302,13 +332,19 @@ def main():
 
     files = [os.path.join(src, f) for f in sorted(os.listdir(src))
              if f.lower().endswith(INPUT_EXT)]
+    if args.reset:
+        # Must happen before `prior` is read, otherwise the run still skips
+        # everything and reports success with nothing to do.
+        log("reset: cleared %d state file(s)" % reset_state(out, drv), slog)
     prior = finished_parts([merged_progress] +
                            [os.path.join(drv, f) for f in os.listdir(drv)
                             if f.startswith("w") and f.endswith(".jsonl")])
     todo = [f for f in files if os.path.basename(f) not in prior]
     log("source %d, already recorded %d, todo %d" % (len(files), len(files) - len(todo), len(todo)), slog)
     if not todo:
-        log("nothing to do", slog)
+        log("nothing to do - %d part(s) already have a status record" % len(prior), slog)
+        log("to reprocess them re-run with --reset "
+            "(clears _progress.jsonl and _driver/w*.jsonl)", slog)
         return 0
 
     todo.sort(key=lambda p: os.path.getsize(p), reverse=True)
