@@ -1,7 +1,7 @@
 # HANDOFF — 接手这个仓库前先读这里
 
 > 给下一个会话（人或 agent）的交接说明。目标：读这一份 + 三个文件，5 分钟内能改代码、能判断改动是否安全。
-> 最后更新：2026-12-06（以 `CHANGELOG.md` 顶部一节为准）
+> 最后更新：2026-12-07（以 `CHANGELOG.md` 顶部一节为准）
 
 ## 0. 当前状态（30 秒版）
 
@@ -9,9 +9,9 @@
 |---|---|
 | 最新提交 | `git log -1` 为准；推送后 CI 四个 job 应为绿（红叉只出现在 12-05 中午 mcp 2.x 兼容那几次尝试） |
 | 技能 | 六个：中面网格 / 螺栓 / 焊缝 / **焊点 ACM** / **胶粘 ACM** / 衬套 |
-| 今天做完 | 修 `process_part.py` 的 `mesh` 遮蔽 bug（22/22 件全挂）；拿 class5 副车架 STEP 跑通「拆分→中面网格→焊缝 RBE2」全链路：176 单件 / 31 个焊接螺母 / 136 条焊缝 / 63 327 壳 |
-| 实测工作区 | `D:/workbuddySpace/hm/BIW_run_20261205/`（BIW 553）、`D:/workbuddySpace/hm/class5_run_20261206/`（副车架，含 README） |
-| 下一步 | **先修 6.0 的四个工程缺陷**（拆分丢实例、seam_final 不导出 deck、遮蔽类 bug 无自检、批处理无 `--reset`），再回包边 |
+| 今天做完（12-07） | 修完 6.0 的四项：拆分多实例丢几何、`seam_final` 不导出 deck、遮蔽无自检（新增 `tools/check_shadowing.py` + CI）、`parallel_batch --reset`。拆分修复经 ANSA 24.1.2 实测（双位置文件 2 PSHELL / 12 面 / bbox 160 mm） |
+| 上一次实测工作区 | `D:/workbuddySpace/hm/BIW_run_20261205/`（BIW 553）、`D:/workbuddySpace/hm/class5_run_20261206/`（副车架，含 README）—— 本机已清，需要时重新生成 |
+| 下一步 | 6.1 的**包边**（`Hemming_Type`，接口与缝焊同源但未验证）；class5 的 176 个单件需要用修好的 `split_step` **重拆一遍**（旧的丢了一半镜像实例） |
 
 ## 1. 先读三个文件
 
@@ -31,11 +31,16 @@ python tests/test_ledger.py                        # 47 checks
 python tests/test_checks.py                        # 25 checks
 python tests/test_baseline.py                      # 7 checks
 python tests/test_doctor.py                        # 16 checks
+python tests/test_shadowing_check.py               # 13 checks
 python tests/test_mcp.py                           # stdio 契约，22 工具
+python tools/check_shadowing.py                    # 模块名遮蔽（F823 类），应为 0 hit
 python skills/ansa-midsurface-mesh/tests/test_nas_checks.py
 python skills/ansa-midsurface-mesh/tests/test_material_binding.py
 python skills/ansa-midsurface-mesh/tests/test_delivery_io.py
 python skills/ansa-midsurface-mesh/tests/test_process_part_glue.py
+python skills/ansa-midsurface-mesh/tests/test_split_instances.py        # 20
+python skills/ansa-midsurface-mesh/tests/test_parallel_batch_reset.py   # 15
+python skills/ansa-seam-weld/tests/test_seam_final_export.py            # 19
 python skills/ansa-spot-weld/tests/test_spot_audit.py
 python skills/ansa-spot-weld/tests/test_spot_verify.py
 python skills/ansa-spot-weld/tests/test_spot_build_glue.py       # 21
@@ -97,25 +102,28 @@ tools/                 build_api_index.py（API 索引）、switch_ansa.py（切
 
 ## 6. 待办（按优先级）
 
-### 6.0 先修这四个（2026-12-06 实测暴露，都有复现步骤）
+### 6.0 这四个已于 2026-12-07 修完（当初的复现步骤留着，别再踩）
 
-1. **`split_step.py` 丢多实例**（最严重，影响所有装配 STEP）
-   29 个 `n_instances > 1` 的件，导出的单件文件里只有 1 个 `MANIFOLD_SOLID_BREP`
-   （复现：`grep -c "=MANIFOLD_SOLID_BREP" out/03_weld_seam/JA10-34-8P8.stp` → 1，而 CSV 里 装配实例=2）。
-   后果：镜像侧几何整块丢失（class5 里 16 个焊道定义各 2 实例，只出了 16 份），
-   31 个紧固件实例也只剩 5 份，只能回整模型按面簇还原。
-   修法：按 NAUO 链把每个实例的 `ITEM_DEFINED_TRANSFORMATION` 复合进导出，
-   或对 `n_instances > 1` 的件在同一文件里复制几何。
-2. **`seam_final.py` 不认 `PARAMS["nas"]`**：源码只用 `probe_xml` / `out_json`，
-   文档说的「writes the deck」并不存在。手工补 `base.OutputNastran` 才拿到 deck。
-   修法：加 `params.get("nas")` 分支 + 导出后跑 `nas_checks`。
-3. **遮蔽类 bug 无自检**：`process_part.py` 里 `mesh = ...` 把模块名盖掉，
-   22 个件全抛 `UnboundLocalError`，而且每个都在 0.7–5 s「干净地」失败，看起来像模型问题。
-   修法：模块级加一条断言（`base`/`mesh`/`batchmesh` 若是模块则禁止同名赋值），
-   或在 CI 里加 `pyflakes`（F811/F823 一类）。
-4. **`parallel_batch` 无 `--reset`**：续跑状态在 `out/_driver/w*.jsonl`，
-   只删 `_progress.jsonl` 不会重跑（会打印 `already recorded N, todo 0`）。今天为此空跑两次。
-   修法：加 `--reset`，或在提示里写明要清理 `_driver`。
+1. ✅ **`split_step.py` 丢多实例**（原最严重项）
+   源 STEP 里一个 product 只有一个 BREP 表示，位置由 N 条 CDSR 给出，旧实现只写第一份。
+   class5 上 16 条双实例焊道各只出 1 份几何（`JA10-34-8P8.stp` 里 `MANIFOLD_SOLID_BREP`
+   = 1，而 CSV 写着 装配实例=2），31 个紧固件实例只剩 5 个文件。
+   现由 `instance_placements()` 收全部位置、`clone_geometry()` 复制几何并追加进
+   `SHAPE_REPRESENTATION` items；ANSA 24.1.2 实测双位置文件 = 2 PSHELL / 12 面 /
+   bbox `[0,0,0,160,60,60]`。CSV 新列 **导出实例**。
+   测试 `skills/ansa-midsurface-mesh/tests/test_split_instances.py`（含自造双位置 STEP，
+   也可直接拿来给 ANSA 导入）。
+2. ✅ **`seam_final.py` 不认 `PARAMS["nas"]`**
+   `run()` 现在加 `nas` 分支：`OutputNastran` 后读回文件数 RBE2/GRID，RBE2 少于模型里
+   的双节点 RBE2 抛 `MCP_VERIFY_FAILED:`，空文件也抛。测试 `test_seam_final_export.py`。
+3. ✅ **遮蔽类 bug 无自检**
+   `tools/check_shadowing.py`：AST 检查「函数内先读后赋值模块名」，CI 已接入，
+   `tests/test_shadowing_check.py` 验证它抓得到真 bug 且全库 0 命中。
+   先赋值后读取、参数、`global` 都不报 —— 别把规则改宽，否则误报会淹没它。
+4. ✅ **`parallel_batch` 无 `--reset`**
+   续跑读 `_progress.jsonl` **和** `_driver/wN.jsonl`，只删前者会打印
+   `already recorded N, todo 0`。`--reset` 在算 prior 之前清两处，保留 `slices/`。
+   测试 `test_parallel_batch_reset.py`。
 
 ### 6.1 之后
 

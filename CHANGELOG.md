@@ -2,8 +2,65 @@
 
 按时间倒序。每条只写「改了什么、为什么」，不写「优化了体验」这类空话。
 
-**当前版本：2026-12-06**。版本号就是日期，以本文件最上面的一节为准；
+**当前版本：2026-12-07**。版本号就是日期，以本文件最上面的一节为准；
 README / USAGE 不再各自写版本号，改动到这里就同步。
+
+## 2026-12-07
+
+### 修：`split_step.py` 多实例只导出一份，镜像侧几何整块丢失
+
+多实例件的几何在源 STEP 里只有**一个** BREP 表示，装配位置由 N 条
+`CONTEXT_DEPENDENT_SHAPE_REPRESENTATION` 给出。`instance_transforms()` 每个 rep
+只记第一个到达的变换，导出时也只写这一份，于是其余位置**没有任何几何**，而且
+不报错。class5 上：16 条双实例焊道各只出 1 份几何（`JA10-34-8P8.stp` 里
+`MANIFOLD_SOLID_BREP` = 1，而 CSV 写着 装配实例=2），31 个紧固件实例只剩 5 个文件。
+
+修法：新增 `instance_placements()`（按每条装配路径累计变换，路径数有上限 64 防环），
+导出时对第 2..N 个位置用 `clone_geometry()` 复制一份几何（新 id、内部引用重写、
+外部引用保持指向共享上下文），复制后的 BREP 表示追加进产品的
+`SHAPE_REPRESENTATION` items —— importer 只认这个列表，一项就是一个 body。
+每份各自 `bake_ids()`。CSV 新增 **导出实例** 列；装配实例与导出实例不一致时打 `!!`。
+
+实测（自造 60 mm 立方体 × 2 位置，ANSA 24.1.2 导入）：修复前 1 PSHELL / 6 面；
+修复后 2 PSHELL / 12 面，`base.BoundBox` = `[0,0,0, 160,60,60]`，6 个面的 min_x > 50。
+单实例件仍为 1 份、1 PSHELL。
+
+### 修：`seam_final.py` 不认 `PARAMS["nas"]`，文档说的「writes the deck」不存在
+
+`run()` 只写 `probe_xml` / `out_json`，每个用例都得手工补 `base.OutputNastran`。
+现在加 `nas` 分支：导出后读回文件，数 `RBE2` / `GRID` 卡；deck 里的 RBE2 少于模型里
+的双节点 RBE2 就抛 `MCP_VERIFY_FAILED:`，空文件同样抛错，GRID 不一致只打印。
+不传 `nas` 则不导出（保持 report-only）。
+
+### 修：`parallel_batch.py` 无 `--reset`，续跑状态删不干净
+
+续跑读**两处**：`_progress.jsonl`（合并）和 `_driver/wN.jsonl`（每 worker）。
+只删合并文件没用 —— 每个 worker 的日志仍标着「这件做完了」，于是打印
+`already recorded N, todo 0` 空跑。2026-12-06 为此白等两次。
+
+新增 `--reset`：在计算 prior **之前**清掉两处状态（`slices/` 与 `supervise.log` 保留，
+那是上一次运行的证据）。`nothing to do` 的提示也改成直接告诉操作者加 `--reset`。
+
+### 新增：模块名遮蔽的静态自检（F823 类）
+
+2026-12-05 的 `mesh = gate.get("mesh")` 把模块盖成局部变量，22 个件在 0.7–5 秒内
+「干净地」全挂，看起来像几何问题。pyflakes 抓不到（它不知道哪些名字是模块），
+pylint 的 W0621 要拉一整套 lint。
+
+`tools/check_shadowing.py`：纯 AST、无依赖。规则只有一条 —— **函数内某名字
+既被赋值、又在首次赋值之前被读取，且该名字是模块级导入名或 ANSA 注入模块**，
+就是 UnboundLocalError。先赋值后读取不报（那是合法写法），参数、`global` /
+`nonlocal` 也不报。CI 里新增一步跑它，`tests/test_shadowing_check.py` 同时验证
+它能抓到真 bug、且全库 0 命中。
+
+### 新增测试
+
+- `skills/ansa-midsurface-mesh/tests/test_split_instances.py`（20 项）：自造双位置
+  STEP，断言输出文件里 2 个 body、第二份坐标 +100、`SHAPE_REPRESENTATION` 列出两个
+  BREP、单实例仍 1 份
+- `skills/ansa-midsurface-mesh/tests/test_parallel_batch_reset.py`（15 项）
+- `skills/ansa-seam-weld/tests/test_seam_final_export.py`（19 项）
+- `tests/test_shadowing_check.py`（13 项）
 
 ## 2026-12-06
 
