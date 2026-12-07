@@ -96,6 +96,34 @@ def main():
 
         empty = os.path.join(root, "empty")
         os.makedirs(empty, exist_ok=True)
+
+        # The install is outside every scanned root - exactly the real machine,
+        # where ANSA sits on F: and discovery only knows C:/D:/E:. A coherent
+        # ANSA_HOME in mcp.json must be enough on its own; before this, the
+        # doctor printed "no_ansa" and exited 2 while the config was perfect.
+        elsewhere = tempfile.mkdtemp(prefix="ansa_far_")
+        try:
+            far = make_install(elsewhere, "ansa_v26.0.0")
+            cfg = write_config(os.path.join(root, "cfg_home.json"),
+                              {"mcpServers": {"ansa": {
+                                  "command": sys.executable,
+                                  "args": [os.path.join(root, "ansa_mcp_server.py")],
+                                  "env": {"ANSA_HOME": far}}}})
+            res = doc.diagnose(cfg, [empty], include_system=False)
+            check("config ANSA_HOME appears in the install list",
+                  any(i["home"] == os.path.abspath(far) for i in res["installations"]),
+                  [i["home"] for i in res["installations"]])
+            check("config ANSA_HOME is usable",
+                  any(i["home"] == os.path.abspath(far) and i["usable"]
+                      for i in res["installations"]))
+            check("status ok when only the config knows ANSA",
+                  res["status"] == "ok", res["status"])
+            check("exit code 0 for a config-only install",
+                  doc.main(["--root", empty, "--local-only", "--config", cfg]) == 0)
+        finally:
+            import shutil
+            shutil.rmtree(elsewhere, ignore_errors=True)
+
         none = doc.diagnose("", [empty], include_system=False)
         check("status no_ansa", none["status"] == "no_ansa", none["status"])
         import contextlib

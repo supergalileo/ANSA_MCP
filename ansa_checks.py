@@ -202,6 +202,17 @@ def _want(c):
 # -- counts -------------------------------------------------------------------
 _res["counts"] = {"status": "info", "detail": _census()}
 
+# A model with no elements answers every check below with "nothing was found",
+# which is indistinguishable from "nothing is wrong". An import that silently
+# loads nothing is a common failure, so an empty model reports `empty` instead
+# of `pass` - a green verdict on zero elements is the false pass this checklist
+# exists to prevent.
+_empty = not any((_res["counts"]["detail"].get(_t) or 0) > 0
+                 for _t in ("SHELL", "SOLID", "CBAR"))
+
+def _clean():
+    return "empty" if _empty else "pass"
+
 # -- properties: orphaned properties and elements without one ------------------
 if _want("props"):
     _used = {}
@@ -212,7 +223,7 @@ if _want("props"):
             for p in base.CollectEntities(_D, None, "__PROPERTIES__")}
     _orphan = sorted(p for p in _all if p not in _used)
     _res["props"] = {
-        "status": "warn" if _orphan else "pass",
+        "status": "warn" if _orphan else _clean(),
         "orphan": _orphan[:20],
         "orphan_count": len(_orphan),
         "used_properties": len(_used),
@@ -227,7 +238,7 @@ if _want("mats"):
         mid = getattr(v.get("MID"), "_id", None)
         if mid is not None and abs(mid) not in _mats:
             _missing.append([p._id, mid])
-    _res["mats"] = {"status": "fail" if _missing else "pass",
+    _res["mats"] = {"status": "fail" if _missing else _clean(),
                     "missing": _missing[:20], "missing_count": len(_missing),
                     "mat1": len(_mats)}
 
@@ -243,7 +254,7 @@ if _want("rbe"):
                 _n.append([e._id, k])
         if _n:
             _bad[_t] = {"count": len(_n), "sample": _n[:10]}
-    _res["rbe"] = {"status": "fail" if _bad else "pass", "bad": _bad}
+    _res["rbe"] = {"status": "fail" if _bad else _clean(), "bad": _bad}
 
 # -- free grids: referenced by nothing ----------------------------------------
 if _want("free"):
@@ -262,7 +273,7 @@ if _want("free"):
                 _used.add(abs(g._id))
     _all = {abs(g._id) for g in base.CollectEntities(_D, None, "GRID")}
     _free = sorted(_all - _used)
-    _res["free"] = {"status": "warn" if _free else "pass",
+    _res["free"] = {"status": "warn" if _free else _clean(),
                     "free": len(_free), "total": len(_all),
                     "sample": _free[:10]}
 
@@ -298,7 +309,7 @@ if _want("quality"):
         if lo > 0 and max(edges) / lo > _limit:
             _aspect.append([e._id, round(max(edges) / lo, 1)])
     _res["quality"] = {
-        "status": "warn" if (_zero or _aspect) else "pass",
+        "status": "warn" if (_zero or _aspect) else _clean(),
         "zero_area": len(_zero), "zero_area_sample": _zero[:10],
         "aspect_over": len(_aspect), "aspect_sample": _aspect[:10],
         "aspect_limit": _limit,
@@ -310,5 +321,8 @@ __NATIVE__
 _missing = [c for c in _checks if c not in _res and c != "counts"]
 if _missing:
     _res["unknown_checks"] = _missing
+if _empty:
+    _res["model_empty"] = ("no SHELL/SOLID/CBAR elements; checks that found "
+                          "nothing are reported as `empty`, not `pass`")
 _res
 ''' % {"checks": repr(list(checks))}).replace("__NATIVE__", _NATIVE_BLOCK)

@@ -7,6 +7,73 @@ README / USAGE 不再各自写版本号，改动到这里就同步。
 
 ## 2026-12-07
 
+### 修：`ANSA_HOME` 不设/设错就起不来，尽管机器上装着两套 ANSA
+
+服务端的兜底是写死的 `C:\Program Files\BETA_CAE_Systems\ansa_v23.0.0`。本机装在
+`F:\BETA_CAE_Systems\ansa_v25.0.0` 与 `F:\Program Files (x86)\...\ansa_v24.1.2`，
+于是**不设 `ANSA_HOME` 必然失败**：`ansa_launch` 报 `ansa64.bat not found`，
+`ansa_doctor` 报 `no_ansa` 并退出 2 —— 而 `mcp.json` 里那一条明明是对的。
+
+改法：`resolve_ansa_home()`（`_has_bat` 认 `ansa64.bat`）——
+环境变量**只有真的含 `ansa64.bat` 时才胜出**，否则走 `ansa_doctor.collect_installations()`
+取最新可用安装；发现过程异常只退到兜底值，不让服务端起不来。启动时 `cwd` 跟着
+`ansa_bat` 的父目录走，不再读模块级的常量。实测：不设环境变量，`ansa_launch(batch)`
+2.1 s 起来，`ansa_status` 报 25.0.0。
+
+`ansa_doctor` 同步两处：新增**各盘扫描**（`C:`–`Z:` 上 `BETA_CAE_Systems\ansa*`、
+`Program Files*\BETA_CAE_Systems\ansa*`，盘不存在就先跳过，不递归）；把 `mcp.json`
+里 `ansa` 条目的 `ANSA_HOME` 作为候选安装纳入（`extra_folders`），`pick_home` 才认得出
+它。实测同一台机器：修复前 `installs found: 0 / status no_ansa / exit 2`，修复后
+`2`（25.0.0 / 24.1.2，来源 `disk scan`）、`status ok`、`exit 0`、推荐值就是配置里的 24.1.2。
+
+### 修：`ansa_export` / `ansa_save` 不看产物，写没写出来都报 ok
+
+`base.OutputAbaqus(目录)` 返回 0、一个字节都没写，工具却回 `ok`（旧输出：
+`"return": 0` 加一句 `transport=ok`）。交付物的定义是文件，不是「没有抛异常」。
+
+改法：生成脚本里在 ANSA 侧 `getsize`，0 字节 `raise MCP_PRECONDITION: ...`，
+走「脚本拒绝输入、模型没动」这条干净失败路径；成功时回报 `bytes`。`SaveAs` 同理
+（它返回 0 但确实写成功，所以判据只能是字节数，不能是返回码）。实测：正常导出
+`bytes: 262`；把目录当文件名时回
+`MCP_PRECONDITION: OutputAbaqus wrote nothing to E:/... (return=0)`。
+
+### 修：`ansa_shutdown` 从来没优雅退出过，每次都 `taskkill /F`
+
+退出脚本是裸 `client.execute`，而 `session` 只在 `_build_script()` 的前导里注入，
+于是每次都是 `NameError: name 'session' is not defined`，被 `except` 吞掉，
+`exited_gracefully` 恒为 `false`，一律强杀 —— 强杀是会丢未保存模型的。
+
+改法：脚本自己 `from ansa import session as _s`，超时给到 15 s。实测
+`{"exited_gracefully": true, "shutdown": true}`，`tasklist` 无残留。
+
+### 修：`ansa_open` 的 `merge=true` 在 CAD / `.ansa` 上其实是整库替换
+
+`base.Open()` 没有 `model_action`，打开即替换整个数据库；工具文档却写「merge=True
+追加」，而 `confirm` 只在 `merge=false` 时要求。也就是说**默认参数就是那条会毁模型的**
+（实测：当前 8 个 GRID，`open(_t_a.ansa, merge=true)` 之后剩 4 个）。
+
+改法：`base.Open` 路径加守卫——在 ANSA 里先数实体，模型非空且没给 `confirm=true` 就
+`raise MCP_PRECONDITION:` 拒绝，输出里 `mode` 明确写 `replaced`。求解器 deck 仍按
+`model_action=merge_model/overwrite_model` 走，`merge` 对它们才有意义。文档同步
+（README 工具表、函数 docstring）。实测：无 `confirm` 被拒且模型不变（GRID 仍 4），
+带 `confirm` 才替换。
+
+### 改：空模型的 `ansa_verify` 报 `empty`，不再报 `pass`
+
+0 个单元时 `props` / `mats` / `rbe` / `free` / `quality` 全是 `pass`。「什么也没找到」
+和「什么也没问题」输出一样，而导入静默失败正是最常见的一种事故。现在以
+`SHELL+SOLID+CBAR > 0` 判定，为空时这几项返回 `empty` 并附 `model_empty` 说明；
+真的发现缺陷仍是 `warn` / `fail`。实测：空模型 5 项全 `empty`；建 1 个 CQUAD4 后
+`props/mats/rbe` 回到 `pass`。
+
+### 改：ANSA 崩了要说崩了
+
+连接断掉时统一回「ANSA is not reachable…」，读起来像网络抖动，把真正的原因
+（进程没了）和日志路径藏了。现在 `ensure(allow_launch=False)` 先查记录里的 `ansa_pid`，
+已消失就报 `ANSA pid N is gone - the process exited or crashed after the script was
+sent...; ANSA log: <路径>`，并提示结果可能是半应用。这条是本次实测撞出来的：
+25.0.0 导入测试用的合成 STEP 时访问违例（`-1073741819`）直接崩了。
+
 ### 修：`split_step.py` 多实例只导出一份，镜像侧几何整块丢失
 
 多实例件的几何在源 STEP 里只有**一个** BREP 表示，装配位置由 N 条

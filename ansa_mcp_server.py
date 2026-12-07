@@ -81,8 +81,41 @@ LOG_DIR = SERVER_DIR / "logs"
 
 # Only a fallback: the MCP client config is expected to set ANSA_HOME, because
 # the install root differs per site (drive letter, release, network share).
+# A stale value must not win over a working install: an hour of "ansa64.bat not
+# found" is what a hard-coded default costs when the site upgrades.
 DEFAULT_ANSA_HOME = Path(r"C:\Program Files\BETA_CAE_Systems\ansa_v23.0.0")
-ANSA_HOME = Path(os.environ.get("ANSA_HOME", DEFAULT_ANSA_HOME))
+BAT_NAMES = ("ansa64.bat", "ansa.bat")
+
+
+def _has_bat(folder: str | os.PathLike) -> bool:
+    try:
+        return any((Path(folder) / name).is_file() for name in BAT_NAMES)
+    except OSError:
+        return False
+
+
+def resolve_ansa_home() -> Path:
+    """ANSA_HOME if it really holds ansa64.bat, else the newest install found.
+
+    The environment variable only wins when it is usable. Discovery is shared
+    with ``ansa_doctor.collect_installations`` so the server and the doctor can
+    never disagree about which install is the one to run.
+    """
+    env = (os.environ.get("ANSA_HOME") or "").strip()
+    if env and _has_bat(env):
+        return Path(env)
+    try:
+        import ansa_doctor
+        installs = ansa_doctor.collect_installations()
+    except Exception:  # noqa: BLE001 - discovery is a convenience, never fatal
+        installs = []
+    for item in installs:
+        if item.get("usable"):
+            return Path(item["home"])
+    return Path(env) if env else DEFAULT_ANSA_HOME
+
+
+ANSA_HOME = resolve_ansa_home()
 RESULT_LIMIT = int(os.environ.get("ANSA_MCP_RESULT_LIMIT", "120000"))
 DEFAULT_TIMEOUT = float(os.environ.get("ANSA_MCP_TIMEOUT", "600"))
 
@@ -355,13 +388,15 @@ class AnsaSession:
     # -- process -----------------------------------------------------------
     @property
     def ansa_bat(self) -> Path:
-        for name in ("ansa64.bat", "ansa.bat"):
-            candidate = ANSA_HOME / name
+        home = resolve_ansa_home()
+        for name in BAT_NAMES:
+            candidate = home / name
             if candidate.exists():
                 return candidate
         raise FileNotFoundError(
-            f"ansa64.bat not found under {ANSA_HOME}. Set the ANSA_HOME "
-            "environment variable to your ANSA installation folder."
+            f"ansa64.bat not found under {home}. Set ANSA_HOME to the folder "
+            "holding ansa64.bat, or run `python ansa_doctor.py` to see which "
+            "installs were found."
         )
 
     def launch(self, mode: str = "gui", port: int | None = None,
@@ -373,6 +408,7 @@ class AnsaSession:
             self._kill_orphans()
             port = port or _free_port()
             bat = self.ansa_bat
+            home = bat.parent
             args = ["-nolauncher", "-listenport", str(port), "-foregr"]
             if mode == "batch":
                 args.append("-b")
@@ -395,14 +431,14 @@ class AnsaSession:
                          | base_flags)
             try:
                 self.proc = subprocess.Popen(
-                    cmd, cwd=str(ANSA_HOME),
+                    cmd, cwd=str(home),
                     stdin=subprocess.DEVNULL,
                     stdout=self._log_fh, stderr=subprocess.STDOUT,
                     creationflags=breakaway,
                 )
             except OSError:
                 self.proc = subprocess.Popen(
-                    cmd, cwd=str(ANSA_HOME),
+                    cmd, cwd=str(home),
                     stdin=subprocess.DEVNULL,
                     stdout=self._log_fh, stderr=subprocess.STDOUT,
                     creationflags=base_flags,
@@ -564,11 +600,26 @@ class AnsaSession:
                 except IapError:
                     continue
             if not allow_launch:
-                raise IapError(
-                    "ANSA is not reachable and auto-launch is disabled for "
-                    "this retry; nothing was re-executed"
-                )
+                raise IapError(self._unreachable_reason())
             self.launch(mode=mode, wait=wait)
+
+    def _unreachable_reason(self) -> str:
+        """Say *why* ANSA is unreachable, not just that it is.
+
+        A dead pid means the process exited or crashed after the script was
+        sent (ANSA 25 dumped on a malformed STEP during this repo's testing).
+        Reporting that as a generic "not reachable" makes it look like a
+        connection hiccup and hides the log that explains it.
+        """
+        pid = self.ansa_pid or self._load_state().get("ansa_pid")
+        if isinstance(pid, int) and not self._pid_alive(pid):
+            log = (LOG_DIR / f"ansa_{self.port}.log") if self.port else None
+            where = f"; ANSA log: {log}" if log else ""
+            return (f"ANSA pid {pid} is gone - the process exited or crashed "
+                    f"after the script was sent, so the outcome may be half "
+                    f"applied. Nothing was re-executed{where}")
+        return ("ANSA is not reachable and auto-launch is disabled for this "
+                "retry; nothing was re-executed")
 
     # -- execution ---------------------------------------------------------
     def _raw_execute(self, code: str, timeout: float) -> dict | None:
@@ -794,8 +845,17 @@ class AnsaSession:
             info: dict[str, Any] = {}
             try:
                 if self.client is not None:
-                    self.client.execute("def main():\n    session.Quit(0)\n    return {'q': '1'}\n",
-                                        "main", timeout=8.0)
+                    # `session` is only injected by _build_script(); a raw
+                    # execute has no pre-imports, so it must import its own.
+                    # Without this the quit raised NameError, was swallowed by
+                    # the except below, and every shutdown fell through to
+                    # taskkill /F - a hard kill that can drop unsaved work.
+                    self.client.execute(
+                        "def main():\n"
+                        "    from ansa import session as _s\n"
+                        "    _s.Quit(0)\n"
+                        "    return {'q': '1'}\n",
+                        "main", timeout=15.0)
                     info["quit_sent"] = True
             except (IapError, OSError):
                 pass
@@ -1248,10 +1308,15 @@ def ansa_open(path: str, file_format: str = "auto", merge: bool = True,
               as nastran / abaqus / ansys / lsdyna / pamcrash / radioss /
               patran / stl. Use an explicit value when the extension is
               ambiguous, e.g. a Nastran .dat that is not a PERMAS file.
-        merge: True (default) appends into the current model, False replaces
-              it and discards whatever is loaded.
-        confirm: required when merge=false, because replacing the model
-              destroys unsaved work.
+        merge: only meaningful for solver decks (nastran / abaqus / ...), where
+              the importer has a ``model_action``: True appends, False replaces.
+              CAD files and .ansa sessions go through ``base.Open``, which has
+              no such switch and **replaces the whole database** (measured:
+              8 grids -> 4); `merge` is ignored there and `confirm` is required
+              instead whenever something is loaded.
+        confirm: required before anything loaded can be destroyed - always for
+              CAD/.ansa input on a non-empty model, and for `merge=false` on a
+              solver deck.
         timeout: imports of large CAD files can take many minutes.
         operation_id: reuse to retry the same import safely.
     """
@@ -1280,14 +1345,30 @@ def ansa_open(path: str, file_format: str = "auto", merge: bool = True,
     except ValueError as exc:
         return f"**{exc}**"
 
+    guard = ""
     if func is None:
+        # base.Open() has no model_action: it replaces the database outright.
+        # Left unguarded, the *default* merge=True silently dropped the loaded
+        # model (8 grids -> 4). The guard runs inside ANSA so it sees the real
+        # state, and raises the precondition marker: nothing is applied.
+        guard = (
+            "deck = base.CurrentDeck()\n"
+            "_occupied = any(len(base.CollectEntities(deck, None, _t))\n"
+            "                for _t in ('SHELL', 'SOLID', 'CBAR', 'GRID'))\n"
+            f"if _occupied and not {bool(ok_flag)}:\n"
+            "    raise RuntimeError('MCP_PRECONDITION: base.Open replaces the "
+            "whole database and this model already holds entities; save it "
+            "first, then pass confirm=true (merge is not available for "
+            "CAD/.ansa input)')\n"
+        )
         call = f"base.Open({p!r})"
     else:
         action = "merge_model" if merge_flag else "overwrite_model"
         call = f"base.{func}({p!r}, model_action={action!r})"
 
     code = (
-        f"ret = {call}\n"
+        guard
+        + f"ret = {call}\n"
         "counts = {}\n"
         "deck = base.CurrentDeck()\n"
         "for t in ('GRID', 'SHELL', 'SOLID', 'BEAM', 'PART', 'GROUP',\n"
@@ -1298,6 +1379,7 @@ def ansa_open(path: str, file_format: str = "auto", merge: bool = True,
         "        counts[t] = None\n"
         f"{{'importer': {'base.Open' if func is None else 'base.' + func!r}, "
         f"'format': {fmt!r}, 'return': ret, 'deck': deck,\n"
+        f"'mode': {'replaced' if func is None else action!r},\n"
         " 'counts': {k: v for k, v in counts.items() if v}}\n"
     )
     res = SESSION.run(code, timeout=float(timeout), tool="ansa_open",
@@ -1324,7 +1406,10 @@ def ansa_save(path: str = "", overwrite: bool = False, timeout: int = 600,
         return f"**{err}**"
 
     if not path:
-        res = SESSION.run("base.Save()\n{'saved': 'in place'}\n",
+        # In-place save: `base.Save()` on a session that was never saved returns
+        # 1 without writing anything, and there is no file name to check. Report
+        # the return code so a 0 is at least visible instead of claimed as done.
+        res = SESSION.run("ret = base.Save()\n{'saved': 'in place', 'return': ret}\n",
                           timeout=float(timeout), tool="ansa_save",
                           params={"path": "", "overwrite": True},
                           operation_id=operation_id, mutating=True)
@@ -1338,10 +1423,21 @@ def ansa_save(path: str = "", overwrite: bool = False, timeout: int = 600,
                 "Pass `overwrite=true` to replace it, or choose a new path. "
                 "Refusing by default so an earlier snapshot is not lost.")
 
-    res = SESSION.run(f"base.SaveAs({p!r})\n{{'saved': {p!r}}}\n",
-                      timeout=float(timeout), tool="ansa_save",
-                      params={"path": p, "overwrite": flag},
-                      operation_id=operation_id, mutating=True)
+    # Same rule as `ansa_export`: the .ansa file is the deliverable. SaveAs
+    # raises nothing when the target is unwritable and still leaves the old
+    # file (or none), so the size is read back before the call is called good.
+    res = SESSION.run(
+        f"ret = base.SaveAs({p!r})\n"
+        "import os as _os\n"
+        f"_f = {p!r}\n"
+        "_size = _os.path.getsize(_f) if _os.path.isfile(_f) else 0\n"
+        "if not _size:\n"
+        "    raise RuntimeError('MCP_PRECONDITION: SaveAs wrote nothing to ' + _f"
+        " + ' (return=' + repr(ret) + ')')\n"
+        f"{{'saved': _f, 'return': ret, 'bytes': _size}}\n",
+        timeout=float(timeout), tool="ansa_save",
+        params={"path": p, "overwrite": flag},
+        operation_id=operation_id, mutating=True)
     return _fmt(res)
 
 
@@ -1386,7 +1482,20 @@ def ansa_export(path: str, deck: str = "nastran", options: str = "",
         except ValueError as exc:
             return f"**options must be a JSON object**: {exc}"
     kwargs = "".join(f", {k}={v!r}" for k, v in kw.items())
-    code = f"ret = base.{fn}({kwargs[2:]})\n{{'output': {fn!r}, 'file': {p!r}, 'return': ret}}\n"
+    # The output call can return 0 (or 1 with nothing written) and still leave
+    # no file - a directory as target, an unwritable share, a deck the licence
+    # forbids. "No exception" is not "exported": the artifact is the deliverable,
+    # so the size is checked inside ANSA and a missing file is a hard failure.
+    code = (
+        f"ret = base.{fn}({kwargs[2:]})\n"
+        "import os as _os\n"
+        f"_f = {p!r}\n"
+        "_size = _os.path.getsize(_f) if _os.path.isfile(_f) else 0\n"
+        "if not _size:\n"
+        "    raise RuntimeError('MCP_PRECONDITION: ' + " + repr(fn) +
+        " + ' wrote nothing to ' + _f + ' (return=' + repr(ret) + ')')\n"
+        f"{{'output': {fn!r}, 'file': _f, 'return': ret, 'bytes': _size}}\n"
+    )
     res = SESSION.run(code, timeout=float(timeout), tool="ansa_export",
                       params={"path": p, "deck": deck, "options": options},
                       operation_id=operation_id, mutating=True, measure=False)

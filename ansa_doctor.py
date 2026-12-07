@@ -44,6 +44,16 @@ INSTALL_ROOTS = [
     r"E:\Program Files\BETA_CAE_Systems",
 ]
 
+# ANSA is routinely installed off the system drive (F:\BETA_CAE_Systems here).
+# A fixed root list cannot cover that, and asking the user to set ANSA_HOME for
+# the doctor that is supposed to discover ANSA_HOME defeats the tool.
+DRIVE_PATTERNS = [
+    r"BETA_CAE_Systems\ansa*",
+    r"Program Files\BETA_CAE_Systems\ansa*",
+    r"Program Files (x86)\BETA_CAE_Systems\ansa*",
+]
+_SCAN_LETTERS = "CDEFGHIJKLMNOPQRSTUVWXYZ"
+
 
 # ----------------------------------------------------------------- discovery
 def _registry_candidates():
@@ -98,6 +108,26 @@ def _root_candidates(roots=None):
     return found
 
 
+def _drive_candidates(letters=_SCAN_LETTERS, patterns=None):
+    """`ansa_v*` folders under every existing fixed drive.
+
+    Bounded on purpose: three globs per drive, and a drive that does not exist
+    is skipped before any I/O. A network drive that is slow to answer still
+    costs one `isdir` call, not a recursive walk.
+    """
+    found = []
+    for letter in letters:
+        base = letter + ":\\"
+        if not os.path.isdir(base):
+            continue
+        for pattern in (patterns or DRIVE_PATTERNS):
+            try:
+                found.extend(glob.glob(os.path.join(base, pattern)))
+            except OSError:
+                continue
+    return found
+
+
 def bat_path(folder):
     """`ansa64.bat` sits either in the install root or in its `bin` subfolder."""
     if not folder:
@@ -119,11 +149,15 @@ def version_of(folder):
     return name
 
 
-def collect_installations(roots=None, include_system=True):
+def collect_installations(roots=None, include_system=True, extra_folders=()):
     """Every distinct install folder, newest version first, with a validity flag.
 
     `include_system=False` limits the scan to `roots`; the tests use that so a
     developer machine with a real ANSA cannot leak into the fixture.
+
+    `extra_folders` carries values the caller already knows (the `ANSA_HOME`
+    of the `ansa` entry in `mcp.json`). Without it a perfectly valid config
+    still reports `no_ansa`, because discovery only looked at the registry.
     """
     seen, out = set(), []
     sources = [("install roots", _root_candidates(roots))]
@@ -132,7 +166,9 @@ def collect_installations(roots=None, include_system=True):
             ("env ANSA_HOME", [os.environ.get("ANSA_HOME", "")]),
             ("registry", _registry_candidates()),
             ("PATH", _path_candidates()),
+            ("disk scan", _drive_candidates()),
         ] + sources
+    sources.append(("config ANSA_HOME", [f for f in extra_folders if f]))
     for source, folders in sources:
         for folder in folders:
             if not folder:
@@ -282,10 +318,11 @@ def check_index(script):
 
 # -------------------------------------------------------------------- report
 def diagnose(config_path="", roots=None, key="ansa", include_system=True):
-    installations = collect_installations(roots, include_system)
     config, config_error = read_config(config_path) if config_path else (None, "")
     entry = inspect_entry(config, key) if config else {
         "present": False, "problem": config_error or "no config read"}
+    installations = collect_installations(
+        roots, include_system, extra_folders=[entry.get("ansa_home", "")])
     chosen = pick_home(installations, entry.get("ansa_home", ""))
     python = check_python()
     script = entry.get("script") or os.path.join(
