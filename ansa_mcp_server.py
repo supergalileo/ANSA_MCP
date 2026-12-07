@@ -359,6 +359,10 @@ class AnsaSession:
         # ANSA's own pid, read from inside the process. ``proc.pid`` is the
         # cmd.exe launcher wrapper, so it cannot be used to identify ANSA.
         self.ansa_pid: int | None = None
+        # Set when a tool call had to start ANSA because nothing was connected.
+        # The call then runs against an EMPTY model; saying so is the difference
+        # between "the model has no shells" and "you are talking to a new one".
+        self.auto_launch: dict | None = None
 
     # -- state file --------------------------------------------------------
     def _save_state(self) -> None:
@@ -462,9 +466,15 @@ class AnsaSession:
 
     def attach(self, port: int, wait: float = 60.0) -> dict:
         with self._lock:
+            # Connect first, swap second. Closing the live client before the
+            # new handshake meant a wrong port (typo, ANSA already exited)
+            # threw away a perfectly good session - and the next call then
+            # auto-launched a fresh, empty ANSA, so `ansa_diff` answered about
+            # the wrong model.
+            new_client = connect_with_retry(port, timeout=DEFAULT_TIMEOUT,
+                                           deadline=wait, quiet=True)
             self._close_client()
-            self.client = connect_with_retry(port, timeout=DEFAULT_TIMEOUT,
-                                            deadline=wait, quiet=True)
+            self.client = new_client
             self.port = port
             self.mode = "external"
             self.proc = None
@@ -601,7 +611,10 @@ class AnsaSession:
                     continue
             if not allow_launch:
                 raise IapError(self._unreachable_reason())
-            self.launch(mode=mode, wait=wait)
+            info = self.launch(mode=mode, wait=wait)
+            if not info.get("already_running"):
+                self.auto_launch = {"port": info.get("port"),
+                                    "mode": info.get("mode")}
 
     def _unreachable_reason(self) -> str:
         """Say *why* ANSA is unreachable, not just that it is.
@@ -716,12 +729,15 @@ class AnsaSession:
                                 "called again"}
 
         script = _build_script(code)
-        before = self._counts() if measure else None
 
         try:
             with self._lock:
                 if self.client is None:
                     self.ensure()
+                # The census must come *after* ensure(): measuring before a
+                # launch finds no client and files every mutation as
+                # "census failed", which is noise in the evidence line.
+                before = self._counts() if measure else None
                 res = self.client.execute(script, "main", timeout=timeout)
         except IapOutcomeUnknown as exc:
             return self._unknown(exc, op_id, tool, mutating, record)
@@ -782,6 +798,14 @@ class AnsaSession:
         if measure:
             out["counts_before"] = before
             out["counts_after"] = after
+        if self.auto_launch:
+            # Nothing was connected when this call arrived, so the script ran
+            # against a brand-new database. Every "0 shells" answer that follows
+            # would otherwise look like a property of the user's model.
+            out["note"] = (f"ANSA was not connected; this call started a fresh "
+                           f"{self.auto_launch.get('mode')} instance on port "
+                           f"{self.auto_launch.get('port')} - the model is EMPTY")
+            self.auto_launch = None
         if not ok:
             out["error"] = error_text
             out["iap"] = res.describe()
@@ -1040,11 +1064,15 @@ def _fmt(res: dict) -> str:
             parts.append("- the entity census failed, so **it is not known whether "
                          "the model changed**. Read it back (`ansa_model_info`) "
                          "before deciding what to do.")
+        if res.get("note"):
+            parts.append("> " + str(res["note"]))
     else:
         head = f"ok · {res.get('elapsed', '?')}s"
         if op:
             head += f" · op `{op}`"
         parts.append(head)
+        if res.get("note"):
+            parts.append("> " + str(res["note"]))
         if (res.get("stdout") or "").strip():
             parts.append("```\n" + res["stdout"].rstrip() + "\n```")
         result = res.get("result") or ""
@@ -1230,7 +1258,15 @@ def ansa_attach(port: int, wait_seconds: int = 60) -> str:
     try:
         SESSION.attach(port, wait=float(wait_seconds))
     except Exception as exc:  # noqa: BLE001
-        return f"**attach failed**: {type(exc).__name__}: {exc}"
+        if SESSION.client is not None:
+            tail = (f"The session on port {SESSION.port} is still connected - the "
+                    "failed attach changed nothing.")
+        else:
+            tail = ("Nothing is connected now. The next tool call that needs "
+                    "ANSA will start a fresh, EMPTY instance (that is the "
+                    "documented auto-launch); call `ansa_launch` yourself if "
+                    "you want to pick the mode, or fix the port and attach again.")
+        return (f"**attach failed**: {type(exc).__name__}: {exc}\n\n" + tail)
     return f"attached to ANSA on port {port}"
 
 
@@ -1641,9 +1677,9 @@ def ansa_list_entities(entity_type: str, limit: int = 100, fields: str = "",
     """List entities of one type with their ids (and optionally card values).
 
     Args:
-        entity_type: ANSA entity type, e.g. NODE, SHELL, SOLID, PART, GROUP,
-              PSHELL, MAT1. Deck-specific names apply (check with
-              `ansa_api_search` or `ansa_model_info`).
+        entity_type: deck card name, e.g. GRID, SHELL, SOLID, PART, GROUP,
+              PSHELL, MAT1. A Nastran node is **GRID**, not NODE - `CollectEntities`
+              returns 0 for names that are not deck cards.
         limit: max number of entities returned (keeps the answer readable).
         fields: comma separated card labels to read, e.g. "Name,Thickness".
     """
@@ -1685,22 +1721,33 @@ def ansa_get_entity_values(entity_type: str, entity_id: int, fields: str = "",
     """Read the edit-card values of a single entity.
 
     Args:
-        entity_type: e.g. PSHELL, MAT1, SHELL, NODE.
-        entity_id: entity id.
+        entity_type: deck card name, e.g. PSHELL, MAT1, SHELL, GRID (a Nastran
+              node is GRID, not NODE).
+        entity_id: entity id, as printed by `ansa_list_entities`.
         fields: comma separated card labels; empty means "all fields".
     """
     field_list = [f.strip() for f in fields.split(",") if f.strip()]
+    # The template returns the LAST top-level expression only, so the answer is
+    # accumulated in `out` and `out` is the last line. A script ending in an
+    # `if` returns nothing at all (and looks like an empty success).
     code = f"""
 deck = base.CurrentDeck()
 ent = base.GetEntity(deck, {entity_type!r}, {int(entity_id)})
+out = {{'type': {entity_type!r}, 'id': {int(entity_id)}, 'found': ent is not None}}
 if ent is None:
-    raise ValueError('entity {entity_type} id {int(entity_id)} not found')
-all_fields = list(ent.card_fields(deck))
-wanted = {field_list!r} or all_fields
-vals = base.GetEntityCardValues(deck, ent, wanted)
-{{'type': {entity_type!r}, 'id': {int(entity_id)},
-  'available_fields': all_fields if {bool(field_list)!r} else 'all',
-  'values': {{str(k): str(v) for k, v in vals.items() if str(v) not in ('', 'None')}}}}
+    # A missing id is a normal answer, not a script failure: raising here made
+    # the reply a traceback for a read-only lookup.
+    out['note'] = ('no entity with this id; ids are deck ids from '
+                   '`ansa_list_entities`, and the type must be the deck card '
+                   'name (GRID, not NODE)')
+else:
+    all_fields = list(ent.card_fields(deck))
+    wanted = {field_list!r} or all_fields
+    vals = base.GetEntityCardValues(deck, ent, wanted)
+    out['available_fields'] = all_fields if {bool(field_list)!r} else 'all'
+    out['values'] = {{str(k): str(v) for k, v in vals.items()
+                    if str(v) not in ('', 'None')}}
+out
 """
     return _fmt(SESSION.run(code, timeout=float(timeout), tool="ansa_get_entity_values"))
 
@@ -1749,6 +1796,17 @@ after = len(base.CollectEntities(deck, None, 'SHELL')) + len(base.CollectEntitie
     res = SESSION.run(code, timeout=float(timeout), tool="ansa_mesh",
                       params={"entities": entities, "algorithm": algo},
                       operation_id=operation_id, mutating=True)
+    # `CreateFreeMesh` and friends return 0 whether they meshed or found nothing,
+    # and BatchGenerator happily "meshes" a property with no geometry. Reporting
+    # that as plain success is the false green this repo keeps guarding against.
+    if res.get("ok") and not res.get("note"):
+        delta = res.get("delta")
+        if delta is None:
+            res["note"] = ("the element census failed, so whether anything was "
+                           "meshed is unknown; check `ansa_model_info`")
+        elif not delta:
+            res["note"] = ("no elements were created - the selection may have no "
+                           "geometry, or it was already meshed")
     return _fmt(res)
 
 

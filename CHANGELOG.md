@@ -2,10 +2,57 @@
 
 按时间倒序。每条只写「改了什么、为什么」，不写「优化了体验」这类空话。
 
-**当前版本：2026-12-07**。版本号就是日期，以本文件最上面的一节为准；
+**当前版本：2026-12-08**。版本号就是日期，以本文件最上面的一节为准；
 README / USAGE 不再各自写版本号，改动到这里就同步。
 
-## 2026-12-07
+## 2026-12-08
+
+### 修：`ansa_attach` 连错端口会先把手里的会话掐掉
+
+`attach()` 先 `_close_client()` 再连新端口。端口写错（或那个 ANSA 已经退出）时，
+握手失败，而**原来那条能用的连接已经被关了**；下一次工具调用于是走了
+「自动启动」，对着一个空模型回答 `diff` / `verify` —— 看起来像「模型里什么都没有」。
+实测：`attach(59999)` 失败后，后续调用连的是新起的空实例——`ansa_diff` 答
+`no snapshot named 's1'`、`ansa_verify` 数出 `GRID 0`；修复后同一步骤里
+`ansavars['mark']` 仍读回 `7`，会话没被动过。
+
+改法：先连后换，失败就什么都不改；失败提示也分两种——还有会话在就明说
+「端口 N 的会话没动」，真的没有才提示下一次调用会自动起一个空实例。
+
+### 修：工具调用悄悄自动启动 ANSA，结果像是「你的模型是空的」
+
+`ensure()` 在没有连接时会自己起一个实例（这是设计），但返回里没有任何提示。
+只要上一轮 ANSA 崩了、或 `attach` 失败，`ansa_verify` / `ansa_diff` 就会对着
+一个刚建的空库作答，且完全看不出区别。现在这类调用的结果头部带一行
+`> ANSA was not connected; this call started a fresh <mode> instance on port N -
+the model is EMPTY`，只提示一次（后续调用已经连着，不再重复）。
+
+顺带修了个证据质量问题：`run()` 原来在 `ensure()` **之前**数实体，自动启动那一次
+必然数不到客户端，于是每个变更都写「census failed」。现在先确保连接再 census，
+自动启动后的第一次变更也能给出真实 delta。
+
+### 修：`ansa_get_entity_values` 查不到 id 抛 traceback；改完又返回空
+
+两个问题叠在一起：
+
+1. 缺 id 时脚本 `raise ValueError`，一个只读查询被渲染成一整段 traceback。
+   现在返回 `{"found": false, "note": ...}`，并提示「类型要用 deck 卡名（GRID 不是 NODE）」。
+2. 改成 `if/else` 之后返回**空结果**——执行模板只把**最后一个顶层表达式**当返回值，
+   脚本以 `if` 结尾就什么也不返回，界面上表现为 `ok` 加一片空白。改成先攒 `out`
+   再以 `out` 收尾。`tests/test_fmt.py` 断言这条脚本必须以表达式结尾。
+
+### 改：`ansa_mesh` 没划出单元也算成功
+
+`CreateFreeMesh` / `CreateBestMesh` / `CreateMapMesh` 什么都没找到时同样返回 0，
+`BatchGenerator` 对着没有几何的属性也会「成功」。现在元素数没变就加一行
+`> no elements were created - the selection may have no geometry, or it was
+already meshed`；普查失败则改说「是否划出来未知」。
+
+### 文档：`NODE` 改成 `GRID`
+
+`ansa_list_entities` / `ansa_get_entity_values` 的 docstring 示例用的 `NODE`，
+而 Nastran deck 里节点是 `GRID`。`CollectEntities('NODE')` 返回 0，读起来像
+「模型里没有节点」。两处都改成 `GRID` 并注明原因。
 
 ### 记：`split_instances` 的自造 STEP fixture 喂给 ANSA 会崩，别拿它做导入实测
 

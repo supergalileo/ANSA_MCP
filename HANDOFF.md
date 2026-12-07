@@ -9,7 +9,7 @@
 |---|---|
 | 最新提交 | `git log -1` 为准；推送后 CI 四个 job 应为绿（红叉只出现在 12-05 中午 mcp 2.x 兼容那几次尝试） |
 | 技能 | 六个：中面网格 / 螺栓 / 焊缝 / **焊点 ACM** / **胶粘 ACM** / 衬套 |
-| 今天做完（12-07） | 修完 6.0 的四项：拆分多实例丢几何、`seam_final` 不导出 deck、遮蔽无自检（新增 `tools/check_shadowing.py` + CI）、`parallel_batch --reset`。拆分修复经 ANSA 24.1.2 实测（双位置文件 2 PSHELL / 12 面 / bbox 160 mm）。**第二轮全量审查又修六处**：`ANSA_HOME` 自动发现（连同 doctor 扫盘 + 认配置）、导出/保存回读字节数、`ansa_shutdown` 从未优雅退出（`session` 未注入）、`ansa_open` 对 CAD/`.ansa` 的 `merge` 假承诺（实为整库替换，现需 `confirm`）、空模型 `verify` 报 `pass`、ANSA 崩溃只说「连不上」 |
+| 今天做完（12-07） | 修完 6.0 的四项：拆分多实例丢几何、`seam_final` 不导出 deck、遮蔽无自检（新增 `tools/check_shadowing.py` + CI）、`parallel_batch --reset`。拆分修复经 ANSA 24.1.2 实测（双位置文件 2 PSHELL / 12 面 / bbox 160 mm）。**第二轮全量审查又修六处**：`ANSA_HOME` 自动发现（连同 doctor 扫盘 + 认配置）、导出/保存回读字节数、`ansa_shutdown` 从未优雅退出（`session` 未注入）、`ansa_open` 对 CAD/`.ansa` 的 `merge` 假承诺（实为整库替换，现需 `confirm`）、空模型 `verify` 报 `pass`、ANSA 崩溃只说「连不上」。**第三轮（12-08）**：`attach` 连错端口会掐掉在用的会话、自动启动无提示、`get_entity_values` 查不到就抛 traceback（改完还返回过空结果）、`mesh` 空操作报 ok、docstring 的 `NODE` 应为 `GRID` |
 | 上一次实测工作区 | `D:/workbuddySpace/hm/BIW_run_20261205/`（BIW 553）、`D:/workbuddySpace/hm/class5_run_20261206/`（副车架，含 README）—— 本机已清，需要时重新生成 |
 | 下一步 | 6.1 的**包边**（`Hemming_Type`，接口与缝焊同源但未验证）；class5 的 176 个单件需要用修好的 `split_step` **重拆一遍**（旧的丢了一半镜像实例） |
 
@@ -32,6 +32,7 @@ python tests/test_checks.py                        # 25 checks
 python tests/test_baseline.py                      # 7 checks
 python tests/test_doctor.py                        # 16 checks
 python tests/test_launch_home.py                   # 9 checks（ANSA_HOME 解析）
+python tests/test_fmt.py                           # 13 checks（结果格式化契约）
 python tests/test_shadowing_check.py               # 13 checks
 python tests/test_mcp.py                           # stdio 契约，22 工具
 python tools/check_shadowing.py                    # 模块名遮蔽（F823 类），应为 0 hit
@@ -199,6 +200,13 @@ tools/                 build_api_index.py（API 索引）、switch_ansa.py（切
   发现逻辑统一在 `ansa_doctor.collect_installations`，服务端和 doctor 必须共用一份。
 - **`split_instances` 的自造 STEP 不能喂 ANSA**：24.1.2 / 25.0.0 都在翻译 ~25 % 处
   访问违例崩溃（`-1073741819`）。离线测试只当文本读，不受影响；导入实测用真 CAD。
+- **执行模板只把最后一个「顶层表达式」当返回值**：脚本以 `if` / `for` 结尾时
+  `result` 是空的，界面上表现为 `ok` 加一片空白（`ansa_get_entity_values` 就踩过）。
+  写完脚本用 `tests/test_fmt.py` 里那条断言检查一遍。
+- **`attach()` 必须先连后换**：旧实现先 `_close_client()`，端口错了就等于把手里的
+  会话扔掉，后续调用还会自动起个空实例，把「空模型」当答案。
+- **ANSA 崩了 / 会话没了，工具会自动起新实例**：所以任何「0 个单元」的答案都要先看
+  结果头部有没有 auto-launch 提示，再决定信不信。
 
 ## 8. 一个新功能的推荐流程
 
