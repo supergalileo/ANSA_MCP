@@ -96,7 +96,7 @@ against ANSA's own import of that model: 33 parts, 7 800 faces, **face count
 identical to the source**, every part sitting at its assembly position.
 
 It writes one STEP per product into `<out>/<class>/`, plus `_parts.csv`  
-(件号/分类/依据/面数/实例数/bbox/step) and `_split.json`:
+(件号/分类/依据/面数/实例数/导出实例/bbox/step) and `_split.json`:
 
 | folder           | contents                                                     |
 | ---------------- | ------------------------------------------------------------ |
@@ -106,6 +106,17 @@ It writes one STEP per product into `<out>/<class>/`, plus `_parts.csv`
 | `04_weld_spot`   | 焊点 - a revolve under 15 mm                                  |
 | `05_glass` / `06_nonmetal` | 玻璃 / 塑料 · 泡沫 · 密封条                          |
 | `09_unknown`     | no bbox at all                                               |
+
+**One product used at N assembly positions keeps N copies of the geometry in
+its file.** The source STEP carries a single BREP representation for that
+product plus N `CONTEXT_DEPENDENT_SHAPE_REPRESENTATION` entries, so writing the
+representation once (with one baked transform) drops every other position
+silently: on class5, 16 weld beads with 2 instances each produced 16 files
+holding half the geometry, and 31 fastener instances came out as 5 files. The
+extra copies get fresh entity ids, their own BREP representation appended to the
+product's `SHAPE_REPRESENTATION` items, and their own baked transform. The CSV
+column **导出实例** is what actually went into each file - it equals 装配实例
+unless a placement could not be resolved, in which case the row is flagged.
 
 **A part that mixes sheet metal with welded tubes is split by default.** A
 tailgate cross-member arrived as one PRODUCT holding 128 solids: one 646-face
@@ -238,6 +249,15 @@ python scripts/parallel_batch.py --src E:/proj/parts --out E:/proj/out \
 Workers scale roughly linearly until RAM or license slots run out: 6 workers on  
 16 cores / 64 GB took 540 parts in ~30 min (≈0.4-0.9 GB per worker). Re-run the  
 same command to resume - finished parts are read from the progress files.
+
+Resume state lives in **two** places: `_progress.jsonl` (merged) and  
+`_driver/wN.jsonl` (per worker). Deleting only the merged file still reports  
+`already recorded N, todo 0`, because each worker's own journal keeps its parts  
+finished. Add `--reset` to clear both and process the whole folder again:
+
+```
+python scripts/parallel_batch.py --src ... --out ... --reset
+```
 
 It writes `_progress.jsonl`; finish with one `process_folder` call at `limit=0` to  
 produce the summary.

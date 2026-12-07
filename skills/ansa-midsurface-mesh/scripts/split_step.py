@@ -380,6 +380,57 @@ def instance_transforms(ents, idx):
     return inst
 
 
+MAX_INSTANCE_COPIES = 64
+
+
+def instance_placements(ents, idx):
+    """rep -> [cumulative 4x4 per assembly position].
+
+    `instance_transforms` deliberately stops at the first arrival of a rep,
+    because the classifier only needs "where does this part sit". Export needs
+    **every** position: the source file holds one BREP representation for a
+    product that is used twice, so writing that one representation once (with
+    one baked transform) silently drops the other position. On class5 that lost
+    the mirrored half of 16 weld beads and 26 of 31 fasteners.
+
+    Paths are re-walked per arrival instead of memoised, so a part inside a
+    sub-assembly that itself sits at 2 positions yields 2 x 2 placements. A
+    runaway cycle is capped rather than trusted.
+    """
+    ident = [[1.0, 0, 0, 0], [0, 1.0, 0, 0], [0, 0, 1.0, 0], [0, 0, 0, 1.0]]
+    down = {}
+    for child, lst in idx["cdsr"].items():
+        for parent, t1, t2 in lst:
+            down.setdefault(parent, []).append((child, t1, t2))
+    cdsr = idx["cdsr"]
+    roots = [v[2] for v in idx["pd_chain"].values() if v[2] not in cdsr]
+
+    out = {}
+
+    def walk(rep, m, depth, trail):
+        if depth > 24 or len(out.get(rep, ())) >= MAX_INSTANCE_COPIES:
+            return
+        out.setdefault(rep, []).append(m)
+        for child, t1, t2 in down.get(rep, []):
+            if child in trail:
+                continue
+            local = ident
+            if t1 and t2:
+                m1 = placement_matrix(ents, t1)
+                m2 = placement_matrix(ents, t2)
+                if m1 and m2:
+                    local = mat_mul(m2, mat_inv_rigid(m1))
+            walk(child, mat_mul(m, local), depth + 1, trail | {rep})
+
+    for r in roots:
+        walk(r, ident, 0, frozenset())
+    for rep in idx["srr_geo"]:
+        out.setdefault(rep, [ident])
+    for v in idx["pd_chain"].values():
+        out.setdefault(v[2], [ident])
+    return out
+
+
 # ------------------------------------------------------------------ geometry io
 
 # VECTOR is deliberately absent: args are (name, #direction, magnitude) and
@@ -422,6 +473,112 @@ def write_step(path, ents, ids, title):
     tail = ["ENDSEC;", "END-ISO-10303-21;", ""]
     with open(path, "w", encoding="latin-1", newline="\n") as fh:
         fh.write("\n".join(head + body + tail))
+
+
+def bake_ids(table, ids, m):
+    """Fold a rigid transform into the coordinates of `ids`, **in place**.
+
+    Same rule as `bake` (VECTOR must be left alone). In place because replicating
+    an instance runs one pass per copy over the same table, while `bake` copies
+    the whole entity dict every time - on a 51 MB model that is 4 MB x N.
+    """
+    for i in ids:
+        raw = table.get(i)
+        if raw is None:
+            continue
+        t = etype(raw)
+        if t not in TRANSFORMABLE:
+            continue
+        a = arg_split(raw)
+        if len(a) < 2:
+            continue
+        v = numbers(a[1])
+        while len(v) < 3:
+            v.append(0.0)
+        p = (v[0], v[1], v[2])
+        q = apply_pt(m, p) if t == "CARTESIAN_POINT" else apply_dir(m, p)
+        table[i] = "%s(%s,(%s,%s,%s))" % (t, a[0], fmt(q[0]), fmt(q[1]), fmt(q[2]))
+    return table
+
+
+def clone_geometry(ents, source_ids, next_id):
+    """Deep copy `source_ids` under fresh ids, rewriting references inside the set.
+
+    Two passes: build the whole mapping first, then rewrite - rewriting while
+    assigning would follow a chain and point the copy at the wrong entity.
+    References that leave the set keep their original target on purpose; the copy
+    must still share the representation context (units, uncertainty).
+    """
+    mapping = {}
+    for i in sorted(source_ids):
+        mapping[i] = next_id
+        next_id += 1
+
+    def _sub(mo):
+        j = int(mo.group(1))
+        return "#%d" % mapping.get(j, j)
+
+    out = {}
+    for i in source_ids:
+        out[mapping[i]] = re.sub(r"#(\d+)", _sub, ents[i])
+    return out, mapping, next_id
+
+
+def add_rep_items(table, rep_id, item_ids):
+    """Append entities to the `items` list of a shape representation, in place."""
+    raw = table.get(rep_id)
+    if raw is None or not item_ids:
+        return table
+    a = arg_split(raw)
+    if len(a) < 2:
+        return table
+    items = [int(x) for x in re.findall(r"#(\d+)", a[1])]
+    added = False
+    for x in item_ids:
+        if x not in items:
+            items.append(x)
+            added = True
+    if not added:
+        return table
+    table[rep_id] = "%s(%s,(%s)%s)" % (
+        etype(raw), a[0], ",".join("#%d" % x for x in items),
+        ("," + ",".join(a[2:])) if a[2:] else "")
+    return table
+
+
+def replicate_instances(table, keep_ids, geo_ids, geo, shell, later_mats):
+    """One geometry copy per extra assembly placement, each baked, one table.
+
+    `table` must already hold the first placement, baked. The first copy keeps
+    the original ids; every further copy gets fresh ids from `clone_geometry`
+    plus its own BREP representation, which is appended to the product's
+    SHAPE_REPRESENTATION `items`. That list is exactly what an importer walks:
+    one BREP entry = one body, so N placements need N entries.
+
+    Returns (table, ids).
+    """
+    table = dict(table)
+    keep_ids = set(keep_ids)
+    geo_ids = set(geo_ids)
+    shared = keep_ids - geo_ids
+    next_id = (max(table) + 1) if table else 1
+    all_ids = set(keep_ids)
+    for m in later_mats:
+        copy, mapping, next_id = clone_geometry(table, geo_ids, next_id)
+        table.update(copy)
+        ids_k = shared | {mapping[i] for i in geo_ids}
+        if shell == geo:
+            # No SRR: the product's own representation *is* the BREP rep, so the
+            # copied rep already carries the new solids - move them into the
+            # original items list instead of listing a second representation.
+            solids_k = [j for j in ids_k
+                        if etype(table.get(j, "")) == "MANIFOLD_SOLID_BREP"]
+            add_rep_items(table, shell, solids_k)
+        else:
+            add_rep_items(table, shell, [mapping[geo]])
+        bake_ids(table, ids_k, m)
+        all_ids |= ids_k
+    return table, all_ids
 
 
 PLACEMENT_TYPES = ("AXIS2_PLACEMENT_3D", "AXIS1_PLACEMENT", "AXIS2_PLACEMENT_2D")
@@ -787,6 +944,7 @@ def split(src, out_dir, dry_run=False, keep_local=False, min_solids=1,
             globals_ids |= closure(ents, [k])
 
     inst = instance_transforms(ents, idx)
+    place = instance_placements(ents, idx)
 
     parts = []
     for pd, (pds, sdr, shell) in idx["pd_chain"].items():
@@ -827,6 +985,7 @@ def split(src, out_dir, dry_run=False, keep_local=False, min_solids=1,
         sprof = solid_profiles(ents, geo_ids)
         snames = solid_names(ents, geo_ids)
         n_inst = idx["nauo_child"].get(pd, 0)
+        mats = place.get(shell) or ([m] if m else [])
         solids = [i for i in geo_ids if etype_f(ents[i]) == "MANIFOLD_SOLID_BREP"]
         # A part that mixes a stamped panel with welded tubes cannot be handed
         # to Skin as one body: the panel shells fine, the tubes fail, and the
@@ -862,8 +1021,7 @@ def split(src, out_dir, dry_run=False, keep_local=False, min_solids=1,
                 parts.append({
                     "name": "%s__s%02d" % (name, n), "pd": pd, "shell": shell,
                     "geo": geo, "rep_edit": (geo, sid),
-                    "n_solids": 1,
-                    "n_faces": sum(1 for i in sub if etype_f(ents[i]) == "ADVANCED_FACE"),
+                    "n_solids": 1,                    "n_faces": sum(1 for i in sub if etype_f(ents[i]) == "ADVANCED_FACE"),
                     "n_entities": len(base_keep | sub | globals_ids | ctx | {geo}),
                     "geo_ids": sub, "profile": sprof1,
                     "solid_profiles": [{"solid": sid, "kind": rk1 or "other",
@@ -874,7 +1032,8 @@ def split(src, out_dir, dry_run=False, keep_local=False, min_solids=1,
                     # the parent BREP representation has to travel with the
                     # solid: it is the only entity that turns a
                     # MANIFOLD_SOLID_BREP into something an importer reads.
-                    "ids": base_keep | sub | globals_ids | ctx | {geo}, "mat": m})
+                    "ids": base_keep | sub | globals_ids | ctx | {geo}, "mat": m,
+                    "mats": mats})
             continue
 
         parts.append({"name": name, "pd": pd, "shell": shell, "geo": geo,
@@ -882,7 +1041,7 @@ def split(src, out_dir, dry_run=False, keep_local=False, min_solids=1,
                       "geo_ids": geo_ids, "profile": prof,
                       "solid_profiles": sprof, "solid_names": snames,
                       "n_instances": n_inst, "depth": depth, "bbox": bb,
-                      "ids": keep, "mat": m})
+                      "ids": keep, "mat": m, "mats": mats})
 
     parts.sort(key=lambda r: (r["name"]))
     geo_parts = [p for p in parts if p["n_solids"] >= min_solids]
@@ -928,6 +1087,7 @@ def split(src, out_dir, dry_run=False, keep_local=False, min_solids=1,
         return {"parts": geo_parts, "entities": len(ents), "seconds": time.time() - t0}
 
     os.makedirs(out_dir, exist_ok=True)
+    ident = [[1.0, 0, 0, 0], [0, 1.0, 0, 0], [0, 0, 1.0, 0], [0, 0, 0, 1.0]]
     for p in geo_parts:
         sub = os.path.join(out_dir, CLASS_DIR.get(p["class"], "09_unknown"))
         os.makedirs(sub, exist_ok=True)
@@ -935,11 +1095,24 @@ def split(src, out_dir, dry_run=False, keep_local=False, min_solids=1,
         src_table = ents
         if p.get("rep_edit"):
             src_table = restrict_rep(ents, p["rep_edit"][0], p["geo_ids"])
-        table = bake(src_table, p["ids"], None if keep_local else (p["mat"] or [[1.0, 0, 0, 0],
-                                                                         [0, 1.0, 0, 0],
-                                                                         [0, 0, 1.0, 0],
-                                                                         [0, 0, 0, 1.0]]))
-        write_step(path, table, p["ids"], p["name"])
+        mats = p.get("mats") or []
+        first = None if keep_local else (mats[0] if mats else (p["mat"] or ident))
+        table = bake(src_table, p["ids"], first)
+        ids = p["ids"]
+        # A part used at N assembly positions has one BREP representation in the
+        # file. Writing that representation once leaves the other positions with
+        # no geometry at all - the mirrored half of a weld bead disappears with
+        # no error. The extra copies go into the same file.
+        if len(mats) > 1 and not keep_local:
+            table, ids = replicate_instances(table, p["ids"], p["geo_ids"],
+                                             p["geo"], p["shell"], mats[1:])
+            p["copied_instances"] = len(mats)
+        elif p["n_instances"] > 1 and not keep_local:
+            p["instance_warning"] = ("装配实例 %d，但只找到 %d 个变换；"
+                                     "缺的位置没导出" % (p["n_instances"], len(mats)))
+            if verbose:
+                print("  !! %s: %s" % (p["name"], p["instance_warning"]))
+        write_step(path, table, ids, p["name"])
         p["step"] = os.path.relpath(path, out_dir).replace("\\", "/")
         p["bytes"] = os.path.getsize(path)
 
@@ -947,6 +1120,7 @@ def split(src, out_dir, dry_run=False, keep_local=False, min_solids=1,
     with open(csv_path, "w", encoding="utf-8-sig", newline="") as fh:
         w = csv.writer(fh)
         w.writerow(["件号", "分类", "分类依据", "实体数", "面数", "装配实例",
+                    "导出实例",
                     "实体名称", "圆柱面", "平面", "样条面", "主半径", "回转体实体",
                     "圆管直径", "dx", "dy", "dz",
                     "cx", "cy", "cz", "entities", "step", "字节"])
@@ -956,6 +1130,7 @@ def split(src, out_dir, dry_run=False, keep_local=False, min_solids=1,
             pc = pr.get("counts") or {}
             w.writerow([p["name"], p["class"], p["class_reason"], p["n_solids"],
                         p["n_faces"], p["n_instances"],
+                        max(1, len(p.get("mats") or [])),
                         "|".join(p.get("solid_names") or [])[:120],
                         pc.get("CYLINDRICAL_SURFACE", 0), pc.get("PLANE", 0),
                         pc.get("B_SPLINE_SURFACE_WITH_KNOTS", 0),
@@ -974,7 +1149,7 @@ def split(src, out_dir, dry_run=False, keep_local=False, min_solids=1,
             "generated": time.strftime("%Y-%m-%dT%H:%M:%S"),
             "entities": len(ents), "products": len(idx["prod_name"]),
             "parts": [{k: v for k, v in p.items()
-                       if k not in ("ids", "geo_ids")} for p in geo_parts]}
+                       if k not in ("ids", "geo_ids", "mats")} for p in geo_parts]}
     with open(os.path.join(out_dir, "_split.json"), "w", encoding="utf-8") as fh:
         json.dump(meta, fh, ensure_ascii=False, indent=1, default=str)
 
