@@ -84,7 +84,7 @@ an agent with no context welded the wrong (or no) model and still saw success. N
 | `seam_extract.py` | `extract(PARAMS)` | `folder` |
 | `seam_build.py` | `run(PARAMS)` | `nas_dir`, `seams_json`, `fe_type` |
 | `seam_chunks.py` | `run(PARAMS)` | `bad_json`, `probe_xml` |
-| `seam_final.py` | `run(PARAMS)` | `probe_xml` |
+| `seam_final.py` | `run(PARAMS)` | `probe_xml` (optional: `nas`, `delete_unused`, `out_json`) |
 | `rbe2_to_bar.py` | `run(PARAMS)` | `work_dir` |
 | `solid_rep.py` | `run(PARAMS)` | none, but `PARAMS` must be non-empty |
 | `shell_rep.py` | `run(PARAMS)` | none, but `PARAMS` must be non-empty |
@@ -190,13 +190,17 @@ Keep the original connection until its pieces exist.
 ```python
 PARAMS = {"probe_xml": r"D:/case/_final_probe.xml",
           "delete_unused": True,
+          "nas": r"D:/case/seam_welded.nas",
           "out_json": r"D:/case/_seam_final.json"}
 exec(open(r"<skill>/scripts/seam_final.py", encoding="utf-8").read(), globals())
 RESULT
 ```
 
 Deletes the connections that never reached two parts, counts what is left, checks
-for floating grids, and writes the deck.
+for floating grids, and - when `nas` is given - exports the deck and reads it back
+to prove the welds are in it. The read-back raises `MCP_VERIFY_FAILED:` when the
+deck carries fewer RBE2 than the model has two-node RBE2, or when the file is
+empty; a GRID count mismatch is only printed. Without `nas` no deck is written.
 
 ### 6. Optional: make the weld elastic (RBE2 → CBAR)
 

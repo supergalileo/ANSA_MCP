@@ -31,6 +31,65 @@ def _pids_by_id(path):
     return out
 
 
+def _count_cards(path):
+    """Count RBE2 / GRID cards in an ANSA-written deck (small field only).
+
+    Card names sit in columns 1-8; continuation lines start with a blank or a
+    '+'/'*' marker and therefore never match. Reading the exported file is the
+    whole point of the check: the model side can be right while the deck is not
+    (ANSA silently drops MAT1, and a weld RBE2 with no free node can vanish).
+    """
+    rbe2 = grid = 0
+    with open(path, "r", encoding="utf-8", errors="replace") as fh:
+        for line in fh:
+            # Columns 1-8 hold the card name. The trailing '*' of a large-field
+            # card (GRID*, RBE2*) is not part of the name.
+            name = line[:8].strip().upper().rstrip("*")
+            if name == "RBE2":
+                rbe2 += 1
+            elif name == "GRID":
+                grid += 1
+    return {"RBE2": rbe2, "GRID": grid}
+
+
+def _export_deck(params, report):
+    """Write the deck and prove it carries the welds. Returns the path or None.
+
+    `OutputNastran` only accepts a filename (no deck argument) and returns 1 on
+    success. The read-back below is a hard failure when the deck holds fewer
+    RBE2 than the model has two-node RBE2: that means the welds never made it
+    into the file the solver would read, which is exactly the failure this stage
+    exists to catch. A GRID mismatch is reported but tolerated - ANSA keeps
+    orphan grids that no element uses.
+    """
+    nas = params.get("nas")
+    if not nas:
+        return None
+    folder = os.path.dirname(nas)
+    if folder:
+        os.makedirs(folder, exist_ok=True)
+    rc = base.OutputNastran(nas)
+    report["nas"] = nas
+    report["export_rc"] = rc
+    report["export_bytes"] = os.path.getsize(nas) if os.path.isfile(nas) else 0
+    if not report["export_bytes"]:
+        raise RuntimeError("MCP_VERIFY_FAILED: seam_final: OutputNastran wrote "
+                           "nothing to %s (rc=%r)" % (nas, rc))
+    got = _count_cards(nas)
+    report["deck_RBE2"] = got["RBE2"]
+    report["deck_GRID"] = got["GRID"]
+    if got["RBE2"] < report.get("RBE2_with_two_nodes", 0):
+        raise RuntimeError(
+            "MCP_VERIFY_FAILED: seam_final: deck has %d RBE2 but the model has %d "
+            "two-node RBE2 - the welds were not exported (%s)"
+            % (got["RBE2"], report["RBE2_with_two_nodes"], nas))
+    if report.get("GRID") and got["GRID"] != report["GRID"]:
+        print("  !! deck GRID %d != model GRID %d" % (got["GRID"], report["GRID"]))
+    print("deck: %s (%d bytes, %d RBE2, %d GRID)"
+          % (nas, report["export_bytes"], got["RBE2"], got["GRID"]))
+    return nas
+
+
 def run(params):
     deck = constants.NASTRAN
     report = {}
@@ -98,6 +157,12 @@ def run(params):
     report["GRID_free"] = len(ids - used)
     print("grids: %d, used: %d, free: %d"
           % (report["GRID"], report["GRID_used"], report["GRID_free"]))
+
+    # --- deck --------------------------------------------------------------
+    # This used to be missing: the docs promised "writes the deck" but `run()`
+    # only wrote probe_xml/out_json, so every caller had to patch the export in
+    # by hand. `nas` now exports and verifies; `out_json` stays report-only.
+    _export_deck(params, report)
 
     if params.get("out_json"):
         with open(params["out_json"], "w", encoding="utf-8") as fh:
