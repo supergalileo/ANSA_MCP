@@ -62,6 +62,11 @@ jobs:
             fi
           done
 
+      - name: module shadowing (read-before-assign, the F823 class)
+        run: |
+          python tools/check_shadowing.py
+          python tests/test_shadowing_check.py
+
       - name: MCP stdio contract
         run: |
           set +e
@@ -80,6 +85,8 @@ jobs:
           python skills/ansa-midsurface-mesh/tests/test_material_binding.py
           python skills/ansa-midsurface-mesh/tests/test_delivery_io.py
           python skills/ansa-midsurface-mesh/tests/test_process_part_glue.py
+          python skills/ansa-midsurface-mesh/tests/test_parallel_batch_reset.py
+          python skills/ansa-seam-weld/tests/test_seam_final_export.py
           python skills/ansa-spot-weld/tests/test_spot_audit.py
           python skills/ansa-spot-weld/tests/test_spot_verify.py
           python skills/ansa-spot-weld/tests/test_spot_build_glue.py
