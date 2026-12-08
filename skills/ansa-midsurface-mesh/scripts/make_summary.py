@@ -18,6 +18,7 @@ applies the verification gates from SKILL.md *before* calling anything delivered
     gauge         PSHELL T not the 1.0 placeholder
     deck          the .nas exists, is non-empty, and carries MAT1
     artefacts     .ansa and .nas both on disk
+    volume        with --geom: A_mesh x T within 10% of the closed CAD body
 
 Every failure is written into the row's 校验 column, so a deck that "exists" but
 has no MAT1 cannot pass as delivered.
@@ -64,6 +65,7 @@ def _sibling(name):
 
 NAS = _sibling("nas_checks")
 MATERIAL = _sibling("material_binding")
+VOLUME = _sibling("volume_check")
 
 
 # --------------------------------------------------------------------- input
@@ -356,6 +358,13 @@ def main():
     ap.add_argument("--connectivity", action="store_true", help="scan each .nas for disjoint blocks")
     ap.add_argument("--casting", default="", help="folder of the Casting second pass to fold in")
     ap.add_argument("--prefix-only", default="", help="limit to parts whose file starts with this")
+    ap.add_argument("--geom", default="",
+                    help="_volume_geom.json from volume_geom.py; adds the volume gate "
+                         "(A_mesh x T against the closed CAD body)")
+    ap.add_argument("--vol-tol", type=float, default=10.0,
+                    help="volume deviation in percent that fails a part (default 10)")
+    ap.add_argument("--vol-warn", type=float, default=5.0,
+                    help="volume deviation that is only noted (default 5)")
     ap.add_argument("--min-edge", type=float, default=0.0,
                     help="shell edge lower gate (mm); 0 disables it")
     ap.add_argument("--max-edge", type=float, default=0.0,
@@ -378,6 +387,22 @@ def main():
         print("no end records under %s" % out)
         return 1
     casting = read_casting(args.casting) if args.casting else {}
+
+    # Volume gate: the mid-surface is only right if A_mesh x T still equals the
+    # volume of the closed CAD body. A lost face, a thickness measured on the
+    # wrong pair of surfaces and a too-coarse mesh all pass every other gate
+    # here - element count, edge length and property name all look fine.
+    geom = {}
+    if args.geom:
+        if VOLUME is None:
+            print("--geom needs volume_check.py next to this script")
+            return 2
+        if not os.path.isfile(args.geom):
+            print("volume reference not found: %s" % args.geom)
+            return 2
+        for _r in json.load(open(args.geom, encoding="utf-8")):
+            geom[os.path.splitext(_r["file"])[0]] = _r
+        print("volume reference: %d bodies from %s" % (len(geom), args.geom))
 
     material_map = {}
     if args.materials:
@@ -468,6 +493,38 @@ def main():
                             row["备注"] = (row["备注"] + "；" + note).strip("；")
         elif conn is not None:
             row.update({"连通块": conn["components"], "最大块单元": conn["largest"]})
+        if geom:
+            _nas = row.get("nas") or ""
+            _stem = os.path.splitext(os.path.basename(_nas))[0] if _nas else ""
+            _g = geom.get(_stem)
+            if _g and _g.get("ok") and _nas and os.path.isfile(_nas):
+                try:
+                    _st = VOLUME.deck_stats(_nas)
+                    if _st["T"]:
+                        _vm = _st["A_mesh"] * _st["T"]
+                        _dev = (_vm - _g["V_geom"]) / _g["V_geom"] * 100.0
+                        row["几何体积mm3"] = round(_g["V_geom"], 1)
+                        row["网格体积mm3"] = round(_vm, 1)
+                        row["网格面积mm2"] = round(_st["A_mesh"], 1)
+                        row["体积厚度mm"] = _st["T"]
+                        row["体积偏差%"] = round(_dev, 2)
+                        if abs(_dev) > args.vol_tol:
+                            row["体积判定"] = "FAIL"
+                            row["校验"] = (row["校验"] + "；体积偏差 %+.1f%%" % _dev).strip("；")
+                        elif abs(_dev) > args.vol_warn:
+                            row["体积判定"] = "warn"
+                            row["备注"] = (row["备注"] + "；体积偏差 %+.1f%%" % _dev).strip("；")
+                        else:
+                            row["体积判定"] = "ok"
+                    else:
+                        row["体积判定"] = "无厚度"
+                        row["备注"] = (row["备注"] + "；deck 无 PSHELL 厚度，无法校验体积").strip("；")
+                except Exception as _exc:  # noqa: BLE001
+                    row["体积判定"] = "解析失败"
+                    row["备注"] = (row["备注"] + "；体积校验失败 %s" % str(_exc)[:50]).strip("；")
+            else:
+                row["体积判定"] = "无基准"
+                row["备注"] = (row["备注"] + "；无几何体积基准").strip("；")
         rows.append(row)
 
     # A part that was begun and never ended is only a crash once it has burned
@@ -513,6 +570,9 @@ def main():
     if args.connectivity:
         cols.insert(cols.index("校验"), "连通块")
         cols.insert(cols.index("校验"), "最大块单元")
+    if geom:
+        for _c in ("体积判定", "体积偏差%", "几何体积mm3", "网格体积mm3"):
+            cols.insert(cols.index("校验"), _c)
     for r in rows:
         for c in cols:
             r.setdefault(c, "")
@@ -534,6 +594,28 @@ def main():
     p_done = dump("交付清单.csv", [r for r in rows if r["状态"] in DELIVERED])
     p_iss = dump("未解决清单.csv", [r for r in rows if r["状态"] not in DELIVERED + ("hardware",)])
     p_gate = dump("校验不通过.csv", done_bad)
+
+    if geom:
+        _vrows = [r for r in rows if r.get("体积判定") in ("ok", "warn", "FAIL")]
+        _vfail = [r for r in _vrows if r["体积判定"] == "FAIL"]
+        _vmiss = [r for r in rows if r.get("体积判定") in ("无基准", "无厚度", "解析失败")
+                  and r.get("状态") in DELIVERED]
+        print("volume gate: %d checked, %d FAIL, %d delivered without reference"
+              % (len(_vrows), len(_vfail), len(_vmiss)))
+        for r in sorted(_vfail, key=lambda x: -abs(x.get("体积偏差%") or 0))[:10]:
+            print("  FAIL %-16s %+7.2f%%  T=%s" % (r.get("编号"), r.get("体积偏差%"),
+                                                   r.get("判定厚度mm")))
+        _vpath = os.path.join(out, "体积校验.csv")
+        with open(_vpath, "w", encoding="utf-8-sig", newline="") as fh:
+            _w = csv.writer(fh)
+            _w.writerow(["件号", "几何体积mm3", "网格面积mm2", "厚度mm",
+                         "网格体积mm3", "偏差%", "判定", "壳单元"])
+            for r in sorted(_vrows, key=lambda x: -abs(x.get("体积偏差%") or 0)):
+                _w.writerow([r.get("编号"), r.get("几何体积mm3"),
+                             r.get("网格面积mm2"), r.get("体积厚度mm"),
+                             r.get("网格体积mm3"), r.get("体积偏差%"),
+                             r.get("体积判定"), r.get("壳单元")])
+        print("  %s" % _vpath)
 
     gate_path = ""
     if gate_rows:
