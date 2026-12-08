@@ -355,6 +355,13 @@ RESULT = run({
 
 把闭合薄壁 CAD 描述变成可求解的壳网格：抽中面、按目标尺寸划网格、把实测壁厚写进 PSHELL。
 
+**只针对钣金件与少量等厚注塑件**：判据是几何（`DetectSolidDescription` 的墙体厚度 +
+`max_sheet_thickness`），不是材料，所以等厚塑料面板可以走同一条管线；变厚度注塑件
+（加强筋/凸台）、厚铸件、玻璃/泡沫/密封条一律拒绝。**划网格前先分类**：螺栓、衬套、
+焊点小球、焊缝圆管、粘胶几何都是连接件，不属于这条管线，由 `split_step.py` 分到
+`08_bolt` / `09_bushing` / `04_weld_spot` / `03_weld_seam` / `07_adhesive`，
+只有 `01_sheet` 进网格。
+
 安装：把 `skills/ansa-midsurface-mesh/` 复制到 agent 的 skill 目录
 （WorkBuddy / Claude Code 为 `~/.workbuddy/skills/`）。
 

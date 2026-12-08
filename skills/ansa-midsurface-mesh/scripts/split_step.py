@@ -41,12 +41,15 @@ a weld nut as a panel.
 
 Classification
 --------------
-Name first (fastener / weld vocabulary, when the CAD carries Chinese names),
-then size. Thresholds are the ones measured on this tailgate plus the 540-part
-body-in-white run in `references/field-notes.md`:
+Name first (joint vocabulary - 螺栓 / 衬套 / 焊点 / 焊缝 / 胶 - when the CAD
+carries names), then geometry. Thresholds are the ones measured on this
+tailgate plus the 540-part body-in-white run in `references/field-notes.md`:
 
 | class       | rule                                                        |
 | ----------- | ----------------------------------------------------------- |
+| `bolt`      | name carries 螺栓 / 螺钉 / 螺柱 / bolt / screw               |
+| `bushing`   | name carries 衬套 / 导套 / bushing / sleeve                  |
+| `adhesive`  | name carries 胶 / adhesive / mastic / glue / sealer          |
 | `weld_spot` | largest bbox edge <= 15 mm                                  |
 | `fastener`  | largest bbox edge <= 60 mm and area < 4 000 mm2              |
 | `weld_seam` | slenderness >= 8 and area < 4 000 mm2                        |
@@ -62,13 +65,18 @@ Usage
     python scripts/split_step.py --src tailgate.stp --out out/00_split
     python scripts/split_step.py --src tailgate.stp --out out/00_split --dry-run
 
-Output
+Output - one folder per family, and only `01_sheet` feeds the mesh pipeline
 ------
-    out/00_split/01_sheet/<part>.stp
-    out/00_split/02_fastener/<part>.stp
-    out/00_split/03_weld_seam/<part>.stp
-    out/00_split/04_weld_spot/<part>.stp
-    out/00_split/09_unknown/<part>.stp
+    out/00_split/01_sheet/<part>.stp        钣金件（等厚薄壁）
+    out/00_split/02_fastener/<part>.stp     紧固件（螺母/垫圈/卡扣…）
+    out/00_split/03_weld_seam/<part>.stp    焊缝圆管
+    out/00_split/04_weld_spot/<part>.stp    焊点小球
+    out/00_split/05_glass/<part>.stp        玻璃
+    out/00_split/06_nonmetal/<part>.stp     塑料/泡沫/密封条
+    out/00_split/07_adhesive/<part>.stp     粘胶几何（胶带/胶条）
+    out/00_split/08_bolt/<part>.stp         螺栓
+    out/00_split/09_bushing/<part>.stp      衬套
+    out/00_split/10_unknown/<part>.stp      无 bbox / 判不出
     out/00_split/_parts.csv
     out/00_split/_split.json
 
@@ -692,40 +700,47 @@ def bbox_of_part(ents, ids, prof=None):
 
 # ------------------------------------------------------------------ classifying
 
-FASTENER_WORDS = ("螺母", "螺栓", "螺柱", "垫圈", "螺钉", "铆钉", "卡扣", "衬套",
-                  "导套", "螺套", "堵塞", "堵盖", "clip", "bolt", "nut", "screw",
-                  "rivet", "washer", "stud", "fastener", "bushing", "plug")
+FASTENER_WORDS = ("螺母", "垫圈", "铆钉", "卡扣", "螺套", "堵塞", "堵盖",
+                  "clip", "nut", "rivet", "washer", "stud", "fastener", "plug")
+BOLT_WORDS = ("螺栓", "螺钉", "螺柱", "bolt", "screw", "capscrew")
+BUSHING_WORDS = ("衬套", "导套", "bushing", "sleeve")
+ADHESIVE_WORDS = ("胶", "adhesive", "mastic", "glue", "sealer", "sealant")
 WELD_WORDS = ("焊缝", "焊点", "焊接", "weld", "solder")
-SEAM_WORDS = ("seam", "焊缝", "涂胶", "胶条", "adhesive", "mastic")
+SEAM_WORDS = ("seam", "焊缝", "焊道", "weld line")
 GLASS_WORDS = ("玻璃", "glass")
 NONMETAL_WORDS = ("塑料", "泡沫", "nvh", "绝缘", "贴条", "密封", "橡胶",
                   "plastic", "foam", "rubber", "seal")
 
+# One folder per joint family, so the mid-surface pipeline only ever sees
+# 01_sheet. Fasteners used to be a single bag holding bolts and bushings, and
+# adhesive bodies fell through to `nonmetal` (or to `sheet`) because the word
+# list carried 胶 under "not sheet metal" - the two things a mesh run must not
+# confuse.
 CLASS_DIR = {"sheet": "01_sheet", "fastener": "02_fastener",
              "weld_seam": "03_weld_seam", "weld_spot": "04_weld_spot",
              "glass": "05_glass", "nonmetal": "06_nonmetal",
-             "unknown": "09_unknown"}
+             "adhesive": "07_adhesive", "bolt": "08_bolt",
+             "bushing": "09_bushing", "unknown": "10_unknown"}
 
 
 def name_kind(name):
+    """Class from a product name - joints first, sheet last.
+
+    A name is the strongest evidence there is (class5 ships bodies literally
+    called `螺栓`), so the whole chain runs on names before geometry. The
+    order matters: `橡胶衬套` contains both 橡胶 and 衬套, and it is a bushing,
+    not rubber trim; `结构胶` is adhesive, not a seal strip.
+    """
     blob = (name or "").lower()
     if not blob:
         return ""
-    for w in SEAM_WORDS:
-        if w in blob:
-            return "weld_seam"
-    for w in WELD_WORDS:
-        if w in blob:
-            return "weld_spot"
-    for w in FASTENER_WORDS:
-        if w in blob:
-            return "fastener"
-    for w in GLASS_WORDS:
-        if w in blob:
-            return "glass"
-    for w in NONMETAL_WORDS:
-        if w in blob:
-            return "nonmetal"
+    for words, cls in ((BOLT_WORDS, "bolt"), (BUSHING_WORDS, "bushing"),
+                       (ADHESIVE_WORDS, "adhesive"), (SEAM_WORDS, "weld_seam"),
+                       (WELD_WORDS, "weld_spot"), (FASTENER_WORDS, "fastener"),
+                       (GLASS_WORDS, "glass"), (NONMETAL_WORDS, "nonmetal")):
+        for w in words:
+            if w in blob:
+                return cls
     return ""
 
 
@@ -771,9 +786,13 @@ def decode_catia(text):
 
 
 WELD_NAME = ("welding", "weld", "焊缝", "焊点", "焊道", "seam")
-FASTENER_NAME = ("螺母", "螺栓", "螺柱", "垫圈", "螺钉", "铆钉", "卡扣",
-                 "螺套", "堵盖", "堵塞", "nut", "bolt", "screw", "rivet")
-NONMETAL_NAME = ("橡胶", "塑料", "泡沫", "衬套", "轴承", "密封", "nvh", "胶")
+FASTENER_NAME = ("螺母", "垫圈", "铆钉", "卡扣", "螺套", "堵盖", "堵塞",
+                 "nut", "rivet", "washer", "stud", "fastener", "plug")
+BOLT_NAME = ("螺栓", "螺钉", "螺柱", "bolt", "screw")
+BUSHING_NAME = ("衬套", "导套", "bushing", "sleeve")
+ADHESIVE_NAME = ("胶", "adhesive", "mastic", "glue", "sealer", "sealant")
+NONMETAL_NAME = ("橡胶", "塑料", "泡沫", "轴承", "密封", "nvh",
+                 "plastic", "foam", "rubber", "seal")
 SHEET_NAME = ("板", "钣金", "panel", "sheet")
 
 
@@ -788,14 +807,22 @@ def solid_names(ents, ids):
 
 
 def name_class(names):
-    """(class, why) from the decoded solid names, or (None, None)."""
+    """(class, why) from the decoded solid names, or (None, None).
+
+    Joint families are separated here, not merged into "fastener": a bolt and
+    a bushing both go to the 02_fastener bag otherwise, and `胶` used to sit in
+    the non-metal list, which sent adhesive beads to `06_nonmetal`.
+    """
     if not names:
         return None, None
     blob = " ".join(names).lower()
     weld = [n for n in names if any(w in n.lower() for w in WELD_NAME)]
     if weld and len(weld) == len(names):
         return "weld_seam", "实体名称为「%s」" % "/".join(sorted(set(weld))[:3])
-    for words, cls, label in ((FASTENER_NAME, "fastener", "紧固件"),
+    for words, cls, label in ((BOLT_NAME, "bolt", "螺栓"),
+                              (BUSHING_NAME, "bushing", "衬套"),
+                              (ADHESIVE_NAME, "adhesive", "粘胶"),
+                              (FASTENER_NAME, "fastener", "紧固件"),
                               (NONMETAL_NAME, "nonmetal", "非金属件")):
         hit = [n for n in names if any(w in n.lower() for w in words)]
         if hit:
@@ -1124,7 +1151,7 @@ def split(src, out_dir, dry_run=False, keep_local=False, min_solids=1,
     os.makedirs(out_dir, exist_ok=True)
     ident = [[1.0, 0, 0, 0], [0, 1.0, 0, 0], [0, 0, 1.0, 0], [0, 0, 0, 1.0]]
     for p in geo_parts:
-        sub = os.path.join(out_dir, CLASS_DIR.get(p["class"], "09_unknown"))
+        sub = os.path.join(out_dir, CLASS_DIR.get(p["class"], "10_unknown"))
         os.makedirs(sub, exist_ok=True)
         path = os.path.join(sub, p["file"] + ".stp")
         src_table = ents

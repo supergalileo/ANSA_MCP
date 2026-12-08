@@ -10,6 +10,47 @@ Turn a closed thin-walled CAD description into a solver-ready shell mesh: pull a
 mid-surface out of every sheet metal part, mesh it at a target element size, and  
 put the measured wall thickness into the PSHELL.
 
+## Scope: what this will mesh, and what it will not
+
+**This pipeline is for 钣金件 (sheet metal) and a small number of 等厚注塑件
+(constant-wall injection mouldings).** Nothing else.
+
+| input | supported | why |
+|---|---|---|
+| 钣金件 - closed, thin-walled, one dominant gauge | **yes** | what mid-surface extraction assumes |
+| 等厚注塑件 - plastic panel / bracket with one wall thickness | **yes**, same pipeline | the wall test is geometric (`DetectSolidDescription(estimate_thickness=True)` + `max_sheet_thickness`), not a material test |
+| 变厚度注塑件 - ribs, bosses, wall thickness changing along the part | **no** | one PSHELL `T` cannot describe it; the extraction returns a thickness that is silently wrong |
+| 厚铸件 / 锻件 | **no** | rejected by `max_sheet_thickness`, and `Skin` fails on them |
+| 玻璃 / 泡沫 / 密封条 / 橡胶件 | **no** | not sheet metal; class `05_glass` / `06_nonmetal`, never meshed here |
+| 螺栓 / 衬套 / 焊点小球 / 焊缝圆管 / 粘胶几何 | **no** | they are *joints*, not panels - they have their own skills, and meshing a weld bead as a shell is wrong even when the bead is thin-walled |
+
+The last row is why **classification comes before any meshing**: a fastener that
+sneaks into `01_sheet` either fails `Skin` (wasted run, noise in the exception
+list) or, worse, succeeds and turns a bolt into a 0.8 mm shell panel.
+
+## Classify before meshing: one folder per family
+
+`split_step.py` writes every product into its own class folder, and **only
+`01_sheet` is fed to the mesh pipeline**:
+
+| folder | contents | who handles it |
+|---|---|---|
+| `01_sheet` | 钣金件 + 等厚注塑件 | this skill |
+| `02_fastener` | 紧固件：螺母 / 垫圈 / 卡扣 / 铆钉 / 堵盖 | usually interface only, no mesh |
+| `03_weld_seam` | 焊缝圆管（回转体） | `ansa-seam-weld` |
+| `04_weld_spot` | 焊点小球（≤15 mm 回转体） | `ansa-spot-weld` |
+| `05_glass` | 玻璃 | not meshed in a BIW shell model |
+| `06_nonmetal` | 塑料 / 泡沫 / 密封条 | audio / sealing parts |
+| `07_adhesive` | 粘胶几何：胶带 / 胶条 / 结构胶 | `ansa-adhesive-connection` |
+| `08_bolt` | 螺栓 / 螺钉 / 螺柱 | `ansa-bolt-connection` |
+| `09_bushing` | 衬套 / 导套 | `ansa-bushing-connection` |
+| `10_unknown` | 无 bbox 或判不出 | look at `_parts.csv` and decide by hand |
+
+Classification is **name first** (the CAD usually carries 螺栓 / 衬套 / 焊点 /
+焊缝 / 胶 in the solid names), then geometry: revolve → weld family, compact
+block ≤60 mm → fastener, everything else → sheet. `_parts.csv` carries the class,
+the reason (依据) and the bbox so every decision can be audited and overruled.
+
 ## What the result must contain
 
 - one shell property per gauge, `T` equal to the **measured** thickness
@@ -100,12 +141,15 @@ It writes one STEP per product into `<out>/<class>/`, plus `_parts.csv`
 
 | folder           | contents                                                     |
 | ---------------- | ------------------------------------------------------------ |
-| `01_sheet`       | 钣金件 - the input for the mid-surface pipeline               |
+| `01_sheet`       | 钣金件 / 等厚注塑件 - the only input for the mid-surface pipeline |
 | `02_fastener`    | 紧固件 - block-like body under 60 mm                          |
 | `03_weld_seam`   | 焊缝 / 圆管 - a body of revolution                            |
 | `04_weld_spot`   | 焊点 - a revolve under 15 mm                                  |
 | `05_glass` / `06_nonmetal` | 玻璃 / 塑料 · 泡沫 · 密封条                          |
-| `09_unknown`     | no bbox at all                                               |
+| `07_adhesive`    | 粘胶几何 - 胶带 / 胶条 / 结构胶                               |
+| `08_bolt`        | 螺栓 / 螺钉 / 螺柱                                            |
+| `09_bushing`     | 衬套 / 导套                                                   |
+| `10_unknown`     | no bbox at all, or nothing decided it                         |
 
 **One product used at N assembly positions keeps N copies of the geometry in
 its file.** The source STEP carries a single BREP representation for that
@@ -653,7 +697,7 @@ Say that parts are meshed independently and therefore share no nodes.
 ## Bundled resources
 
 - `scripts/split_step.py` - **starting point for assembly STEPs**: one STEP per  
-  part, assembly transforms baked in, classified into `01_sheet` … `09_unknown`  
+  part, assembly transforms baked in, classified into `01_sheet` … `10_unknown`  
   with a `_parts.csv` for human review. Pure Python, no ANSA.
 - `scripts/process_part.py` - one-part pipeline: name/part-number gate, classify,  
   repair, `Skin`, naming, mesh, save + export.
