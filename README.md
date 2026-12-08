@@ -359,8 +359,8 @@ RESULT = run({
 `max_sheet_thickness`），不是材料，所以等厚塑料面板可以走同一条管线；变厚度注塑件
 （加强筋/凸台）、厚铸件、玻璃/泡沫/密封条一律拒绝。**划网格前先分类**：螺栓、衬套、
 焊点小球、焊缝圆管、粘胶几何都是连接件，不属于这条管线，由 `split_step.py` 分到
-`08_bolt` / `09_bushing` / `04_weld_spot` / `03_weld_seam` / `07_adhesive`，
-只有 `01_sheet` 进网格。
+`08_bolt` / `09_bushing` / `04_weld_spot` / `03_weld_seam` / `07_adhesive`；
+需要**实体网格**的铸件/锻件进 `11_solid`（按名称判定，按墙厚复核）；只有 `01_sheet` 进网格。
 
 安装：把 `skills/ansa-midsurface-mesh/` 复制到 agent 的 skill 目录
 （WorkBuddy / Claude Code 为 `~/.workbuddy/skills/`）。

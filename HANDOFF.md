@@ -83,7 +83,7 @@ tools/                 build_api_index.py（API 索引）、switch_ansa.py（切
 7. **mcp 1.x 与 2.x 都要能跑**：服务端用 `try FastMCP / except MCPServer` 双导入；测试里访问协议字段用 `field(obj, camel, snake)`（v2 全改蛇形）。
 8. **技能脚本的兄弟模块**通过 `sibling(name, params)` 按绝对路径加载；`scripts_dir()` 的优先级是「显式参数 → 环境变量 → `__file__` → 从 cwd 向上找仓库 → `~/.workbuddy/skills`」。不要改成依赖 `sys.path`。
 9. **不要给仓库套中间层目录**（曾经套过 `MCPandSKILL/`，导致 GitHub 首页 README 消失，已回退）。分发用 `git archive`。
-10. **连接件不属于中面管线**：`split_step.py` 按族分文件夹（`02_fastener` / `03_weld_seam` / `04_weld_spot` / `05_glass` / `06_nonmetal` / `07_adhesive` / `08_bolt` / `09_bushing` / `10_unknown`），**只有 `01_sheet` 进 `parallel_batch` / `process_folder`**。判定用名称优先、几何兜底，`test_split_classes.py` 锁住词序。
+10. **连接件不属于中面管线**：`split_step.py` 按族分文件夹（`02_fastener` / `03_weld_seam` / `04_weld_spot` / `05_glass` / `06_nonmetal` / `07_adhesive` / `08_bolt` / `09_bushing` / `10_unknown` / `11_solid`），**只有 `01_sheet` 进 `parallel_batch` / `process_folder`**。判定用名称优先、几何兜底，`test_split_classes.py` 锁住词序。实体网格件（铸件/锻件）只按名称进 `11_solid`——包围盒分不出深拉盒与铸件，真正的墙厚判定在 `process_part.py` 的 `not_sheet_metal`。
 
 ## 5. 已知未验证（别当成已验证去汇报）
 

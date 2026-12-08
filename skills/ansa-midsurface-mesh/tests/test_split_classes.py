@@ -81,12 +81,23 @@ def main():
           ss.name_class(["胶接连接参考源_SHELL52"])[0] == "adhesive")
     check("no names -> no verdict", ss.name_class([])[0] is None)
 
+    print("\nname_kind - volume-mesh candidates are separated too")
+    for name, detail in (("前副车架铸件", "铸件"), ("铸造支架", "铸造"),
+                         ("转向节锻件", "锻件"), ("CASTING_MOUNT", "casting"),
+                         ("FORGING_ARM", "forging")):
+        got = ss.name_kind(name)
+        check("%-16s -> solid" % name, got == "solid", "got %r" % got)
+    # `solid` alone must NOT fire: other CAD exports body names like SOLID_BODY
+    check("SOLID_BODY is not a casting (generic word ignored)",
+          ss.name_kind("SOLID_BODY") == "", ss.name_kind("SOLID_BODY"))
+
     print("\nCLASS_DIR - one folder per family, no collisions")
     want = {"sheet": "01_sheet", "fastener": "02_fastener",
             "weld_seam": "03_weld_seam", "weld_spot": "04_weld_spot",
             "glass": "05_glass", "nonmetal": "06_nonmetal",
             "adhesive": "07_adhesive", "bolt": "08_bolt",
-            "bushing": "09_bushing", "unknown": "10_unknown"}
+            "bushing": "09_bushing", "unknown": "10_unknown",
+            "solid": "11_solid"}
     check("mapping is exactly as documented", ss.CLASS_DIR == want, ss.CLASS_DIR)
     folders = list(ss.CLASS_DIR.values())
     check("no two classes share a folder", len(folders) == len(set(folders)))

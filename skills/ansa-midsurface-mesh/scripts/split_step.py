@@ -50,6 +50,7 @@ tailgate plus the 540-part body-in-white run in `references/field-notes.md`:
 | `bolt`      | name carries 螺栓 / 螺钉 / 螺柱 / bolt / screw               |
 | `bushing`   | name carries 衬套 / 导套 / bushing / sleeve                  |
 | `adhesive`  | name carries 胶 / adhesive / mastic / glue / sealer          |
+| `solid`     | name carries 铸件 / 锻件 / casting / forging / 厚壁          |
 | `weld_spot` | largest bbox edge <= 15 mm                                  |
 | `fastener`  | largest bbox edge <= 60 mm and area < 4 000 mm2              |
 | `weld_seam` | slenderness >= 8 and area < 4 000 mm2                        |
@@ -77,6 +78,7 @@ Output - one folder per family, and only `01_sheet` feeds the mesh pipeline
     out/00_split/08_bolt/<part>.stp         螺栓
     out/00_split/09_bushing/<part>.stp      衬套
     out/00_split/10_unknown/<part>.stp      无 bbox / 判不出
+    out/00_split/11_solid/<part>.stp        需要实体网格（铸件/锻件，名称判定）
     out/00_split/_parts.csv
     out/00_split/_split.json
 
@@ -705,6 +707,12 @@ FASTENER_WORDS = ("螺母", "垫圈", "铆钉", "卡扣", "螺套", "堵塞", "�
 BOLT_WORDS = ("螺栓", "螺钉", "螺柱", "bolt", "screw", "capscrew")
 BUSHING_WORDS = ("衬套", "导套", "bushing", "sleeve")
 ADHESIVE_WORDS = ("胶", "adhesive", "mastic", "glue", "sealer", "sealant")
+# Parts that need a VOLUME mesh. Only names go here: a bounding box cannot tell
+# a 1 mm stamped box (100 x 80 x 60) from a 60 mm casting of the same box, so
+# geometry would misfile every deep drawn panel. The real detector is the wall
+# test in `process_part.py` (`status=not_sheet_metal`), which needs ANSA.
+SOLID_WORDS = ("铸件", "铸造", "锻件", "铸铝", "铸铁", "厚壁", "casting",
+               "cast ", "forging", "forged")
 WELD_WORDS = ("焊缝", "焊点", "焊接", "weld", "solder")
 SEAM_WORDS = ("seam", "焊缝", "焊道", "weld line")
 GLASS_WORDS = ("玻璃", "glass")
@@ -720,7 +728,8 @@ CLASS_DIR = {"sheet": "01_sheet", "fastener": "02_fastener",
              "weld_seam": "03_weld_seam", "weld_spot": "04_weld_spot",
              "glass": "05_glass", "nonmetal": "06_nonmetal",
              "adhesive": "07_adhesive", "bolt": "08_bolt",
-             "bushing": "09_bushing", "unknown": "10_unknown"}
+             "bushing": "09_bushing", "unknown": "10_unknown",
+             "solid": "11_solid"}
 
 
 def name_kind(name):
@@ -735,7 +744,8 @@ def name_kind(name):
     if not blob:
         return ""
     for words, cls in ((BOLT_WORDS, "bolt"), (BUSHING_WORDS, "bushing"),
-                       (ADHESIVE_WORDS, "adhesive"), (SEAM_WORDS, "weld_seam"),
+                       (ADHESIVE_WORDS, "adhesive"), (SOLID_WORDS, "solid"),
+                       (SEAM_WORDS, "weld_seam"),
                        (WELD_WORDS, "weld_spot"), (FASTENER_WORDS, "fastener"),
                        (GLASS_WORDS, "glass"), (NONMETAL_WORDS, "nonmetal")):
         for w in words:
@@ -791,6 +801,8 @@ FASTENER_NAME = ("螺母", "垫圈", "铆钉", "卡扣", "螺套", "堵盖", "�
 BOLT_NAME = ("螺栓", "螺钉", "螺柱", "bolt", "screw")
 BUSHING_NAME = ("衬套", "导套", "bushing", "sleeve")
 ADHESIVE_NAME = ("胶", "adhesive", "mastic", "glue", "sealer", "sealant")
+SOLID_NAME = ("铸件", "铸造", "锻件", "铸铝", "铸铁", "厚壁", "casting",
+              "forging", "forged")
 NONMETAL_NAME = ("橡胶", "塑料", "泡沫", "轴承", "密封", "nvh",
                  "plastic", "foam", "rubber", "seal")
 SHEET_NAME = ("板", "钣金", "panel", "sheet")
@@ -822,6 +834,7 @@ def name_class(names):
     for words, cls, label in ((BOLT_NAME, "bolt", "螺栓"),
                               (BUSHING_NAME, "bushing", "衬套"),
                               (ADHESIVE_NAME, "adhesive", "粘胶"),
+                              (SOLID_NAME, "solid", "需实体网格"),
                               (FASTENER_NAME, "fastener", "紧固件"),
                               (NONMETAL_NAME, "nonmetal", "非金属件")):
         hit = [n for n in names if any(w in n.lower() for w in words)]

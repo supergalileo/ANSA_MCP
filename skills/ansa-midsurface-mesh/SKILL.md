@@ -20,7 +20,7 @@ put the measured wall thickness into the PSHELL.
 | 钣金件 - closed, thin-walled, one dominant gauge | **yes** | what mid-surface extraction assumes |
 | 等厚注塑件 - plastic panel / bracket with one wall thickness | **yes**, same pipeline | the wall test is geometric (`DetectSolidDescription(estimate_thickness=True)` + `max_sheet_thickness`), not a material test |
 | 变厚度注塑件 - ribs, bosses, wall thickness changing along the part | **no** | one PSHELL `T` cannot describe it; the extraction returns a thickness that is silently wrong |
-| 厚铸件 / 锻件 | **no** | rejected by `max_sheet_thickness`, and `Skin` fails on them |
+| 厚铸件 / 锻件 - anything that needs a **volume** mesh | **no** | rejected by `max_sheet_thickness`; `Skin` fails on them. Named ones are pre-sorted into `11_solid` |
 | 玻璃 / 泡沫 / 密封条 / 橡胶件 | **no** | not sheet metal; class `05_glass` / `06_nonmetal`, never meshed here |
 | 螺栓 / 衬套 / 焊点小球 / 焊缝圆管 / 粘胶几何 | **no** | they are *joints*, not panels - they have their own skills, and meshing a weld bead as a shell is wrong even when the bead is thin-walled |
 
@@ -45,11 +45,23 @@ list) or, worse, succeeds and turns a bolt into a 0.8 mm shell panel.
 | `08_bolt` | 螺栓 / 螺钉 / 螺柱 | `ansa-bolt-connection` |
 | `09_bushing` | 衬套 / 导套 | `ansa-bushing-connection` |
 | `10_unknown` | 无 bbox 或判不出 | look at `_parts.csv` and decide by hand |
+| `11_solid` | 需要实体网格：铸件 / 锻件 / 厚壁件 | volume meshing, **not in this repo** |
 
 Classification is **name first** (the CAD usually carries 螺栓 / 衬套 / 焊点 /
-焊缝 / 胶 in the solid names), then geometry: revolve → weld family, compact
-block ≤60 mm → fastener, everything else → sheet. `_parts.csv` carries the class,
-the reason (依据) and the bbox so every decision can be audited and overruled.
+焊缝 / 胶 / 铸件 in the solid names), then geometry: revolve → weld family,
+compact block ≤60 mm → fastener, everything else → sheet. `_parts.csv` carries the
+class, the reason (依据) and the bbox so every decision can be audited and
+overruled.
+
+**`11_solid` is name-only on purpose.** A bounding box cannot tell a 1 mm deep
+drawn panel (100 × 80 × 60) from a 60 mm casting with the same box, so a
+geometry rule here would misfile every stamped box. The real test is the wall
+estimate inside ANSA: a part whose dominant wall exceeds `max_sheet_thickness`
+comes back from `process_part.py` as `status=not_sheet_metal`, and those rows
+are exactly the volume-mesh candidates. So: named castings arrive in `11_solid`
+up front, unnamed ones surface in the run summary's `06_非钣金_未纳入` table -
+move those STEPs into `11_solid` before handing them on. Do not silently mesh
+either group as shells.
 
 ## What the result must contain
 
@@ -150,6 +162,7 @@ It writes one STEP per product into `<out>/<class>/`, plus `_parts.csv`
 | `08_bolt`        | 螺栓 / 螺钉 / 螺柱                                            |
 | `09_bushing`     | 衬套 / 导套                                                   |
 | `10_unknown`     | no bbox at all, or nothing decided it                         |
+| `11_solid`       | 铸件 / 锻件 / 厚壁件 - needs a volume mesh, name-detected only |
 
 **One product used at N assembly positions keeps N copies of the geometry in
 its file.** The source STEP carries a single BREP representation for that
@@ -697,7 +710,7 @@ Say that parts are meshed independently and therefore share no nodes.
 ## Bundled resources
 
 - `scripts/split_step.py` - **starting point for assembly STEPs**: one STEP per  
-  part, assembly transforms baked in, classified into `01_sheet` … `10_unknown`  
+  part, assembly transforms baked in, classified into `01_sheet` … `11_solid`  
   with a `_parts.csv` for human review. Pure Python, no ANSA.
 - `scripts/process_part.py` - one-part pipeline: name/part-number gate, classify,  
   repair, `Skin`, naming, mesh, save + export.
