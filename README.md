@@ -274,7 +274,7 @@ evidence: transport=ok · script=returned · model=GRID +1 · engineering=unveri
 
 ## Skill：ansa-bolt-connection
 
-把「螺栓实体 + 独立网格的壳模型」变成可求解的螺栓连接：每个螺栓一根梁、每侧一片蜘蛛。
+把「螺栓实体 + 独立网格的壳模型」变成可求解的螺栓连接：每个螺栓一根梁、每侧一片 RBE2 蛛网（spider）。
 
 - 拓扑：`RBE2_A(GN=孔心) + CBAR(PBARL ROD, DIM1=杆径) + RBE2_B(GN=孔心)`
 - 孔心取自 ANSA 孔识别，再吸附到螺栓轴线；不从孔边节点取
@@ -300,7 +300,7 @@ RESULT = run({
 })
 ```
 
-验收：每侧 `gap_deg ≤ 45`、蜘蛛里自由节点 0、`.nas` 的 `PBARL` 第 41~48 列带直径。
+验收：每侧 `gap_deg ≤ 45`、RBE2 蛛网里自由节点 0、`.nas` 的 `PBARL` 第 41~48 列带直径。
 
 已知坑（`CreateEntity` 建不了 CBAR/PBARL/GRID、`PBARL` 的 `DIM1` 导入导出双向丢失、
 `.ansa` 在 batch 模式打不开）见 [SKILL.md](skills/ansa-bolt-connection/SKILL.md)
@@ -308,7 +308,7 @@ RESULT = run({
 
 ## Skill：ansa-bushing-connection
 
-把「橡胶衬套 + 两块独立网格的板」变成可求解的弹簧连接：一个 CBUSH、一个 PBUSH、每块板一片蜘蛛。
+把「橡胶衬套 + 两块独立网格的板」变成可求解的弹簧连接：一个 CBUSH、一个 PBUSH、每块板一片 RBE2 蛛网（spider）。
 
 - 拓扑：`RBE2_A(GN=板A孔心) + CBUSH/PBUSH(K1..K6) + RBE2_B(GN=板B孔心)`
 - 两种理想化，**刚度完全等价**（已实测到五位数字）：
