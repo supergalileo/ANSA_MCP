@@ -335,7 +335,7 @@ def run(params):
         for key in ("min_edge_mm", "max_edge_mm", "max_components",
                     "expected_components", "strict_unused_nodes",
                     "materials", "material_map", "require_materials",
-                    "scripts_dir"):
+                    "target_length", "scripts_dir"):
             if params.get(key) not in (None, "", False):
                 p[key] = params[key]
         if out_dir:

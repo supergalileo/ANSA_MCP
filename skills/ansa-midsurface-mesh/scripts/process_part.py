@@ -58,11 +58,13 @@ the two signals disagree the row keeps its status and the note says
 "临界：名称非标准件，建议复核" instead of quietly picking a side.
 """
 
+import io
 import json
 import math
 import os
 import re
 import statistics
+import tempfile
 
 try:
     base  # noqa: F821 - injected when run through the MCP server
@@ -415,6 +417,31 @@ def measure(deck):
                                   if abs(float(p["T"]) - 1.0) < 1e-9]}
 
 
+def mpar_with_target(mpar, target):
+    """A copy of `mpar` whose target_element_length is `target` (mm).
+
+    ANSA ships `target_element_length = average`, so a project mpar alone does
+    not fix the element size - the usual way to set it is to open the file and
+    edit the line, which is exactly the step people skip.
+    `mesh.SetMeshParamTargetLength` is not a shortcut: it takes an ANSA defaults
+    *label*, not a number, and answers "Invalid label given" for every numeric
+    string. So rewrite that one line in a temp copy instead.
+    """
+    if not (mpar and os.path.isfile(mpar) and target):
+        return mpar
+    with io.open(mpar, encoding="utf-8", errors="ignore") as fh:
+        txt = fh.read()
+    new, n = re.subn(r"(?m)^(\s*target_element_length\s*=\s*).*$",
+                     lambda m: m.group(1) + str(target), txt)
+    if not n:
+        return mpar
+    out = os.path.join(tempfile.gettempdir(),
+                       "mpar_%s.ansa_mpar" % str(target).replace(".", "_"))
+    with io.open(out, "w", encoding="utf-8") as fh:
+        fh.write(new)
+    return out
+
+
 def run(params):
     cat = params.get("catpart") or params.get("source")
     if not cat or not os.path.isfile(cat):
@@ -424,6 +451,7 @@ def run(params):
     repair = str(params.get("repair", "auto")).lower()
     maxt = float(params.get("max_thickness", 6.0))
     mpar, qual = params.get("mpar"), params.get("qual")
+    mpar = mpar_with_target(mpar, params.get("target_length"))
     change = str(params.get("change_option", "macro perimeters"))
     save = params.get("save")
 

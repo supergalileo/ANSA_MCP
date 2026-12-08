@@ -255,9 +255,10 @@ def launch(script_path, workdir, logpath, ansa_bat):
     return subprocess.Popen([bat], cwd=workdir, stdout=out, stderr=subprocess.STDOUT)
 
 
-def write_runner(path, params, mpar, qual, engine, nas, scripts_dir):
+def write_runner(path, params, mpar, qual, engine, nas, scripts_dir, target=None):
     p = dict(params)
     p.update({"mpar": mpar, "qual": qual, "engine": engine, "nas": nas,
+              "target_length": target,
               "scripts_dir": scripts_dir, "order": "size", "resume": True,
               "limit": 0, "write_summary": False})
     with open(path, "w", encoding="utf-8") as fh:
@@ -297,6 +298,9 @@ def main():
                     help="seconds without progress before a worker counts as dead")
     ap.add_argument("--max-restarts", type=int, default=3)
     ap.add_argument("--limit", type=int, default=0, help="cap parts per worker")
+    ap.add_argument("--target", default=None,
+                    help="target element length in mm; overrides target_element_length "
+                         "in the mpar so the size does not depend on editing that file")
     ap.add_argument("--reset", action="store_true",
                     help="clear the resume state (_progress.jsonl and "
                          "_driver/w*.jsonl) and process every part again")
@@ -315,6 +319,13 @@ def main():
     if materials and not os.path.isfile(materials):
         print("material map not found: %s" % materials)
         return 2
+    # A mistyped mesh-params path is otherwise silent: process_part guards with
+    # isfile() and falls back to the ANSA defaults, so the run "succeeds" with a
+    # target length nobody asked for.
+    for _label, _p in (("--mpar", mpar), ("--qual", qual)):
+        if _p and not os.path.isfile(_p):
+            print("WARNING: %s not found: %s - workers will use ANSA defaults"
+                  % (_label, _p))
     ansa_bat = os.path.abspath(args.ansa_bat) if args.ansa_bat else ""
     if not ansa_bat or not os.path.isfile(ansa_bat):
         print(ansa_bat and "ansa64.bat not found: %s" % ansa_bat
@@ -378,7 +389,7 @@ def main():
             wparam["material_map"] = materials.replace("\\", "/")
         script_path = os.path.join(slices, w + ".py")
         write_runner(script_path, wparam, mpar, qual, args.engine,
-                     bool(args.nas), HERE)
+                     bool(args.nas), HERE, args.target)
         procs[w] = {"bucket": bucket, "script": script_path, "dir": wdir,
                     "progress": wparam["progress"], "restarts": 0,
                     "last_n": 0, "last_t": time.time(),
