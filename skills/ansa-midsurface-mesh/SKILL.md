@@ -307,6 +307,13 @@ python scripts/parallel_batch.py --src E:/proj/parts --out E:/proj/out \
     --mpar E:/proj/5MM.ansa_mpar --qual E:/proj/5MM.ansa_qual --workers 4
 ```
 
+`--target 8` sets the element length in mm without editing the mpar: it is
+passed to `process_folder.py` and then `process_part.mpar_with_target()`, which
+copies the mpar and rewrites its `target_element_length` line. Do **not** try
+`mesh.SetMeshParamTargetLength(8)` - that call takes an ANSA defaults *label*,
+not a number. A missing `--mpar` / `--qual` now prints a WARNING instead of
+silently falling back to ANSA defaults.
+
 Workers scale roughly linearly until RAM or license slots run out: 6 workers on  
 16 cores / 64 GB took 540 parts in ~30 min (≈0.4-0.9 GB per worker). Re-run the  
 same command to resume - finished parts are read from the progress files.
@@ -526,6 +533,7 @@ All of these must hold, or the result is not done:
 | free-floating islands     | a component of <=20 elements or <1% of the area is an unrestrained body; it makes the stiffness matrix singular |
 | quad ratio                | 0.8-0.95 on decks of 1000+ elements; ignore it below that, where the perimeter/count ratio dominates            |
 | faces left                | only for the parts that were never shelled                                                                      |
+| **volume**                | `A_mesh x T` within 10% of the closed CAD body - see 0f-bis                                                |
 
 `scripts/deck_stats.py` measures the last three off a `.nas` without ANSA:  
 quad ratio, free edges per 1k elements, and `--blocks` for per-component area and  
@@ -539,6 +547,63 @@ in-memory record: `--min-edge` / `--max-edge` / `--max-components` /
 `--strict-unused-nodes` / `--materials` read each `.nas` back, put the reasons in
 `校验`, add `边长范围` and `材料` columns, and write `_summary_gate.json` for the
 audit trail. A row can say `done` and still fail here - that is the point.
+
+### 0f-bis. The volume gate: does the mesh still weigh what the part weighs
+
+Every gate above can pass while the middle surface is wrong. A lost face, a wall
+thickness measured on the wrong pair of surfaces, a mesh too coarse for the
+fillets - all of them leave the element count, the edge length and the property
+name intact. The only measurement that catches them asks the mesh to reproduce
+the volume of the part:
+
+```
+V_geom = closed CAD body           (volume_geom.py, inside ANSA)
+V_mesh = A_mesh x T                (volume_check.py, no ANSA)
+```
+
+Two scripts, because the reference needs the geometry kernel and the comparison
+does not:
+
+```bash
+# 1. inside ANSA - one throwaway facet mesh per body, ~40 s for a 300-face stamping
+exec(open(r"<skill>/scripts/volume_geom.py", encoding="utf-8").read(), globals())
+RESULT = run({"src": r"D:/parts", "out_json": r"D:/out/_volume_geom.json",
+              "mpar": r"D:/proj/2P5MM.ansa_mpar"})
+
+# 2. anywhere - reads the .nas decks, no license, exit 1 on any part outside tolerance
+python scripts/volume_check.py --parts out --geom out/_volume_geom.json --out out --tol 10
+```
+
+`mpar` carries the facet size: write `target_element_length = 2.5` into it
+first. `mesh.SetMeshParamTargetLength` is **not** a shortcut - it takes an ANSA
+defaults label, not a number. `process_part.mpar_with_target()` (and the batch
+`--target` flag) show the reliable way to produce such a file.
+
+`make_summary.py --geom out/_volume_geom.json` folds the same numbers into
+`汇总.csv` (columns 体积判定 / 体积偏差% / 几何体积mm3 / 网格体积mm3) and writes
+`体积校验.csv`, so the gate travels with the delivery instead of sitting in a
+side file nobody opens.
+
+**Why a mesh for the reference.** `base.CalcSolidVolume` answers only for a
+VOLUME or SOLID entity, and a STEP import produces FACE (NURBS); there is no CAD
+volume to read and `DefineVolumeFrom` does not accept a face list. So the body
+is meshed once and integrated with the divergence theorem,
+`V = sum dot(p0, (p1-p0) x (p2-p0)) / 6`. On a 306-face, 2.2 mm stamping a
+2.5 mm facet mesh gave 366 691 mm3 against 373 918 mm3 from `area/2 x t`; the
+1.9% deficit is polygonal loss on the fillets, not an error in the body.
+
+**Reading the deviation.**
+
+| deviation | reading |
+| --- | --- |
+| -2% .. +1% | normal. The mesh is inscribed in the curved surface, so `V_mesh` comes out slightly low; 25 parts on a tailgate ran -0.90% .. -0.09%, mean -0.44% |
+| < -5% | the middle surface lost a face, `T` is thinner than the real wall, or the mesh is too coarse |
+| > +5% | `T` too thick, middle surface pushed outward, or duplicate elements |
+| no reference | the body failed to import or to mesh - `体积无法校验清单.csv` lists it, **never drop it silently** |
+
+The one thing this gate cannot see is a thickness wrong *in the same direction
+on both surfaces*: `T` enters both `V_mesh` and the CAD body's wall, so a
+systematic offset cancels. It catches a wrong pair, not a wrong caliper.
 
 ### 0g. Export, then read the deck back
 
@@ -734,6 +799,11 @@ Say that parts are meshed independently and therefore share no nodes.
   `08_焊点`/`09_焊缝`/`10_粘胶`), writes a `_清单.csv` per folder and a  
   `README.md` at the root. Idempotent, dry-run by default. Run it before every  
   handover.
+- `scripts/volume_geom.py` - **volume gate, part 1**: closed CAD body -> volume by  
+  the divergence theorem on a 2.5 mm facet mesh. Runs inside ANSA, ~40 s per body.  
+- `scripts/volume_check.py` - **volume gate, part 2**: `A_mesh x T` against that  
+  reference, per part. Pure Python, reads the `.nas` decks, exits 1 on any part  
+  outside tolerance, writes `体积校验.csv` / `体积超差清单.csv` / `体积无法校验清单.csv`.  
 - `scripts/deck_stats.py` - per-deck statistics off the `.nas`: quad ratio, free  
   edges per 1k, and `--blocks` for per-component area and bbox. This is how you  
   tell a genuinely fragmented mid-surface from an inner-wall/outer-wall part.

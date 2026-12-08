@@ -226,6 +226,24 @@ RESULT
 批量（几十件走单会话 `process_folder.py`，几百件走 `parallel_batch.py` 多进程），
 交付表用 `make_summary.py`，详见该技能 `SKILL.md`。
 
+目标尺寸不用手改 mpar：`parallel_batch.py --target 8` 会把 8 mm 一路透传到
+`process_part.py`（`SetMeshParamTargetLength` 收的是 defaults 键名，不是数字）。
+
+**交付前必须过体积门**——中面网格面积 × 板厚要等于几何体积，否则单元数和
+边长全对也可能是中面丢了面：
+
+```bash
+# 1) ANSA 内：对原始面划 2.5 mm 面网格，散度定理算封闭实体体积
+#    exec(open(r"<skill>/scripts/volume_geom.py", encoding="utf-8").read(), globals())
+#    RESULT = run({"src": ..., "out_json": ..., "mpar": ...})
+# 2) 纯 Python：比对每个 .nas，超差 exit 1，无基准的件单列一张表
+python scripts/volume_check.py --parts <out> --geom <out>/_volume_geom.json --out <out>
+python scripts/make_summary.py --out <out> --target 5.0 --geom <out>/_volume_geom.json
+```
+
+偏差 -2% ~ +1% 正常；< -5% 怀疑中面丢面或厚度偏薄；> +5% 怀疑厚度偏厚或
+重复单元。没有几何基准的件进 `体积无法校验清单.csv`，不能算通过。
+
 ### 5.2 螺栓连接
 
 ```python
@@ -329,7 +347,7 @@ ACM 建不出的点自动降 RBE2 并逐个列出。`SOLID-NUGGET` 在本版本�
 
 | 技能 | 门槛 |
 |---|---|
-| 中面网格 | 单元数接近 `面积/边长²`；`edge_p50` 与目标差 ~6%；`T=1.0` 的 PSHELL 为 0；`MAT1` 存在；无游离小块 |
+| 中面网格 | 单元数接近 `面积/边长²`；`edge_p50` 与目标差 ~6%；`T=1.0` 的 PSHELL 为 0；`MAT1` 存在；无游离小块；**`A_mesh × T` 与几何体积偏差 ≤10%** |
 | 螺栓 | 每螺栓 2 RBE2 + 1 CBAR；CBAR 两端节点有效；`PBARL` 的 `DIM1` 在 deck 里非空 |
 | 焊缝 | 连接数量对得上焊道数；每条连接至少两个零件；自由节点 0；RBE2 节点数 ≥ 2；导出的属性材料闭环 |
 | 衬套 | 每衬套 2 RBE2 + 1 CBUSH；`PBUSH` 的 K1..K6 回读非零且顺序为 轴向/径向/径向/扭转/摇摆/摇摆；`point` 与 `spanning` 两种建法解出的位移一致 |
@@ -372,14 +390,26 @@ ACM 建不出的点自动降 RBE2 并逐个列出。`SOLID-NUGGET` 在本版本�
 
 前四条不占 license，装完先跑它们。后两条各自启动一个实例，跑完自动退出。
 
-中面技能的四个离线套件（49 项，纯标准库，不启动 ANSA）：
+技能的离线套件（纯标准库，不启动 ANSA）：
 
 ```bash
 python skills\ansa-midsurface-mesh\tests\test_nas_checks.py
 python skills\ansa-midsurface-mesh\tests\test_material_binding.py
 python skills\ansa-midsurface-mesh\tests\test_delivery_io.py
 python skills\ansa-midsurface-mesh\tests\test_process_part_glue.py
+python skills\ansa-midsurface-mesh\tests\test_split_instances.py
+python skills\ansa-midsurface-mesh\tests\test_split_classes.py
+python skills\ansa-midsurface-mesh\tests\test_parallel_batch_reset.py
+python skills\ansa-midsurface-mesh\tests\test_volume_check.py        # 体积门 13 项
+python skills\ansa-midsurface-mesh\tests\test_target_length.py       # --target 7 项
+python skills\ansa-seam-weld\tests\test_seam_final_export.py
+python skills\ansa-seam-weld\tests\test_connection_fixes.py         # 连接侧 10 项
+python skills\ansa-bolt-connection\tests\test_bolt_files.py          # 螺栓输入 4 项
+python skills\ansa-spot-weld\tests\test_spot_audit.py
+python skills\ansa-adhesive-connection\tests\test_adh_audit.py
 ```
+
+`volume_geom.run()` 需要真 ANSA；只有它的 `shell_volume()` 用 fake 实体离线测过。
 
 ---
 

@@ -2,8 +2,92 @@
 
 按时间倒序。每条只写「改了什么、为什么」，不写「优化了体验」这类空话。
 
-**当前版本：2026-12-08**。版本号就是日期，以本文件最上面的一节为准；
+**当前版本：2026-12-09**。版本号就是日期，以本文件最上面的一节为准；
 README / USAGE 不再各自写版本号，改动到这里就同步。
+
+## 2026-12-09
+
+### 起因：这次是在一份旧副本上重跑，两个「新发现」其实是重复劳动
+
+12-08 的 class5 全链路（拆件 → 中面网格 → 焊缝 → 焊接螺母 → 交付）跑在
+`~/.workbuddy/skills/` 里，那份**不是仓库**，是不同时间分批复制的安装快照：
+seam-weld 停在 11-21/22，parallel_batch 停在 11-28，midsurface / bolt 停在
+12-05（`489e8e6`）。逐文件与 git 历史比对能精确对上这些提交。
+
+后果是 12-07 仓库里已经修好的两个 bug 被重新踩了一遍：
+
+| 12-08「发现」 | 仓库早已修好 |
+| --- | --- |
+| 多实例件只导出一份几何，31 个螺母只剩 5 个 | `8c4b683`（12-07 22:40），commit message 写的就是 class5 这 16 条焊道和 31 个紧固件 |
+| `parallel_batch.py` 相对路径让 worker 秒退 | 仓库 `parallel_batch.py` 已有 `abspath`，且多处理了 `materials` |
+
+所以本次**丢弃这两份修复**，以仓库实现为准。仓库的 `28fff35` 还专门修过
+「仓库里跑测试时旧副本先命中」，但 12-08 全程用绝对路径 `exec`/`open`
+指向 `~/.workbuddy/skills/`，绕过了 `scripts_dir()` 的优先级。
+晚上已把三个 skill 的安装副本整体换成仓库 HEAD，分叉消除。
+
+**策略差异，别混用**：12-08 的临时方案（`tools/split_instances.py`）是
+「每个装配实例导出一个独立 `.stp`」，仓库修复是「一个 STEP 里放 N 个 body
+并补 `SHAPE_REPRESENTATION_RELATIONSHIP`」（后者经 ANSA 24.1.2 实测
+12 PSHELL）。前者不进仓库；`tools/split_instances.py` 的自造 fixture 喂给
+ANSA 会崩（见 12-08 那条记录）。
+
+### 新增：体积门 —— 中面网格 × 板厚要等于几何体积
+
+单元数、边长 P50、厚度名、quad 比全都能通过，中面却可能是错的：丢一个面、
+厚度配错面、网格太粗。唯一能抓住它们的是让网格复现零件的体积。
+
+| 文件 | 跑在哪 | 作用 |
+| --- | --- | --- |
+| `scripts/volume_geom.py` | ANSA 内 | 原始面划 2.5 mm 面网格，散度定理 `V = Σ dot(p0,(p1-p0)×(p2-p0))/6` 算封闭实体体积 → `_volume_geom.json` |
+| `scripts/volume_check.py` | 纯 Python | `.nas` 里所有壳单元面积和 × PSHELL 的 `T`，与基准比；超差 exit 1，另出 `体积超差清单.csv` / `体积无法校验清单.csv` |
+| `scripts/make_summary.py --geom` | 纯 Python | 判定并进 `汇总.csv`（体积判定 / 体积偏差% / 几何体积mm3 / 网格体积mm3），另写 `体积校验.csv` |
+
+为什么不用 `base.CalcSolidVolume`：它只吃 VOLUME / SOLID，STEP 导入产生的是
+FACE（NURBS），`DefineVolumeFrom` 也不接受面列表。只能划一次面网格再积分。
+
+class5 的 25 件实测：偏差 **-0.90% ~ -0.09%**，均值 **-0.44%**，0 超差、
+0 无基准。全部略偏小是中面内接于曲面的多边形损失，不是缺陷。
+
+**这道门看不见的**：厚度内外同时偏。`T` 同时进入 `V_mesh` 和几何体积的壁厚，
+系统性偏移会抵消。它抓「配错面」，不抓「卡尺错」。
+
+解析 `.nas` 踩的坑已写进脚本注释：ANSA 写固定 8 列宽，两个负数紧贴
+（`-495.048-402.845`），`split()` 会整行丢弃（A_mesh = 0）；正则也不行，
+两个各占满 8 列的正数会粘成一个数（A_mesh 大 6 倍）。只有按列切片可靠，
+且卡片名自带数字（`CQUAD4` 的 4），必须从第 9 列开始解析。
+
+### 新增：`--target` 把目标单元长度变成参数
+
+`mpar` 里默认 `target_element_length = average`，`mesh.SetMeshParamTargetLength`
+要的是 ANSA defaults 的**键名**不是数字，传数字字符串回答 `Invalid label given`
+且不给任何警告。`process_part.mpar_with_target()` 复制 mpar 并改写那一行；
+`parallel_batch.py --target 8` → `process_folder.py` → `process_part.py` 三跳
+透传。实测 `--target 8` 的 P50 为 7.67–7.86 mm。缺 mpar / qual 现在会打印
+WARNING，不再静默回落 ANSA 默认值。
+
+### 修：连接侧四处
+
+| 文件 | 问题 | 修法 |
+| --- | --- | --- |
+| `shell_rep.py` | 四边形 realize 后残留 0.005–0.05 mm 的 RBE2，求解器会拒绝 | 抽 `cleanup_rigid()`：按「连接是否认领」删 RBE2，删 <2 节点的 RBE3；孤儿 PSHELL **只报告不删**（删 PSHELL 曾让 GRID 重编号 74 个） |
+| `seam_final.py` | 只按 part 数判好坏，四边形下「两个 part + 无单元」算好 | 抽 `connections_without_fe()`，报告 `n_conn_no_fe`，新增 `delete_no_fe` |
+| `seam_chunks.py` | 硬编码 RBE2，四边形流程会把蜘蛛塞回去 | 抽 `realize_chunks()`，新增 `fe_type` 参数 |
+| `bolt_connection.py` | 目录只扫 `.catpart`，装 STEP 的目录返回空且无报错 | `BOLT_EXT` 扩到 8 种 CAD 格式；路径不存在告警；无面 / 无轴线的件写 `bolt_skipped.json` |
+
+### 新增测试（全部离线，不占 license）
+
+- `skills/ansa-midsurface-mesh/tests/test_volume_check.py`（13）：固定 8 列解析、
+  面积与 T、阈值、三张 CSV、exit code、散度定理单位四面体
+- `skills/ansa-midsurface-mesh/tests/test_target_length.py`（7）：mpar 改写、
+  三跳透传、`write_runner` 注入
+- `skills/ansa-seam-weld/tests/test_connection_fixes.py`（10）：三个抽出的
+  辅助函数，fake 实体，不 fake 整条 ANSA 会话
+- `skills/ansa-bolt-connection/tests/test_bolt_files.py`（4）：8 种后缀、
+  缺失路径告警、skipped 明细
+
+为可测性把三处散在 `run()` 里的逻辑抽成独立函数，外部行为不变。
+`volume_geom.run()` 仍需真 ANSA，只有 `shell_volume()` 用 fake 实体离线测过。
 
 ## 2026-12-08
 

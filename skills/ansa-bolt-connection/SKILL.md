@@ -96,15 +96,22 @@ call holds the IAP socket for the whole run.
 | key | default | meaning |
 |---|---|---|
 | `stage` | `"all"` | `extract` / `build` / `all` |
-| `bolts` | — | list of CATPart paths or a directory |
+| `bolts` | — | list of CAD paths or a directory; the directory is scanned for `.catpart` / `.stp` / `.step` / `.igs` / `.iges` / `.x_t` / `.x_b` / `.jt` |
 | `structure` | `None` | `.nas` to load between stages (required by `all`) |
-| `work_dir` | — | scratch dir for `bolt_geo.json`, `plan.json`, exchange `.nas` |
+| `work_dir` | — | scratch dir for `bolt_geo.json`, `plan.json`, `bolt_skipped.json`, exchange `.nas` |
 | `grab_grow` | `5.0` | slave-node radius = hole radius + this |
 | `on_axis_tol` | `3.0` | a hole belongs to a bolt if its centre is within this of the axis |
 | `layer_gap` | `3.0` | axial gap that starts a new plate layer |
 | `merge_gap` | `4.0` | adjacent layers closer than this share one RBE2 |
 | `single_side` | `()` | part-number prefixes treated as single-plate |
 | `export_nas` / `save_ansa` / `report` | `None` | outputs |
+
+A directory that holds STEP bolts used to produce an empty list (only
+`.catpart` was recognised) and stage 1 answered `bolts: 0` without an error.
+Paths that do not exist now print a WARNING. Files that import with no faces, or
+whose geometry has no tube axis (a solid nut rather than a bolt), are written to
+`bolt_skipped.json` with the reason and reported as `skipped` - they are never
+counted as successful axes or dropped silently.
 
 ## Rules that make or break the joint
 

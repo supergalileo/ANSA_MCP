@@ -1,7 +1,7 @@
 # HANDOFF — 接手这个仓库前先读这里
 
 > 给下一个会话（人或 agent）的交接说明。目标：读这一份 + 三个文件，5 分钟内能改代码、能判断改动是否安全。
-> 最后更新：2026-12-07（以 `CHANGELOG.md` 顶部一节为准）
+> 最后更新：2026-12-09（以 `CHANGELOG.md` 顶部一节为准）
 
 ## 0. 当前状态（30 秒版）
 
@@ -11,7 +11,8 @@
 | 技能 | 六个：中面网格 / 螺栓 / 焊缝 / **焊点 ACM** / **胶粘 adhesive** / 衬套 |
 | 今天做完（12-07） | 修完 6.0 的四项：拆分多实例丢几何、`seam_final` 不导出 deck、遮蔽无自检（新增 `tools/check_shadowing.py` + CI）、`parallel_batch --reset`。拆分修复经 ANSA 24.1.2 实测（双位置文件 2 PSHELL / 12 面 / bbox 160 mm）。**第二轮全量审查又修六处**：`ANSA_HOME` 自动发现（连同 doctor 扫盘 + 认配置）、导出/保存回读字节数、`ansa_shutdown` 从未优雅退出（`session` 未注入）、`ansa_open` 对 CAD/`.ansa` 的 `merge` 假承诺（实为整库替换，现需 `confirm`）、空模型 `verify` 报 `pass`、ANSA 崩溃只说「连不上」。**第三轮（12-08）**：`attach` 连错端口会掐掉在用的会话、自动启动无提示、`get_entity_values` 查不到就抛 traceback（改完还返回过空结果）、`mesh` 空操作报 ok、docstring 的 `NODE` 应为 `GRID` |
 | 上一次实测工作区 | `D:/workbuddySpace/hm/BIW_run_20261205/`（BIW 553）、`D:/workbuddySpace/hm/class5_run_20261206/`（副车架，含 README）—— 本机已清，需要时重新生成 |
-| 下一步 | 6.1 的**包边**（`Hemming_Type`，接口与缝焊同源但未验证）；class5 的 176 个单件需要用修好的 `split_step` **重拆一遍**（旧的丢了一半镜像实例） |
+| 12-09 补 | 体积门（`volume_geom.py` / `volume_check.py` / `make_summary.py --geom`）、`--target` 目标尺寸参数、连接侧四处修复；本机 `~/.workbuddy/skills/` 的三个 skill 已整体换成仓库 HEAD，**别再用绝对路径 exec 旧副本**（见 §7） |
+| 下一步 | 6.1 的**包边**（`Hemming_Type`，接口与缝焊同源但未验证）；class5 若要用仓库版 `split_step` 重跑，注意它把 N 个实例放进**同一个 STEP**（补 SRR），和 12-08 临时方案「每实例一个 .stp」输入格式不同 |
 
 ## 1. 先读三个文件
 
@@ -43,7 +44,11 @@ python skills/ansa-midsurface-mesh/tests/test_process_part_glue.py
 python skills/ansa-midsurface-mesh/tests/test_split_instances.py        # 20
 python skills/ansa-midsurface-mesh/tests/test_split_classes.py          # 32
 python skills/ansa-midsurface-mesh/tests/test_parallel_batch_reset.py   # 15
+python skills/ansa-midsurface-mesh/tests/test_volume_check.py           # 13, volume gate
+python skills/ansa-midsurface-mesh/tests/test_target_length.py          # 7, --target plumbing
 python skills/ansa-seam-weld/tests/test_seam_final_export.py            # 19
+python skills/ansa-seam-weld/tests/test_connection_fixes.py             # 10, fake entities
+python skills/ansa-bolt-connection/tests/test_bolt_files.py              # 4, fake ansa module
 python skills/ansa-spot-weld/tests/test_spot_audit.py
 python skills/ansa-spot-weld/tests/test_spot_verify.py
 python skills/ansa-spot-weld/tests/test_spot_build_glue.py       # 21
@@ -101,6 +106,7 @@ tools/                 build_api_index.py（API 索引）、switch_ansa.py（切
 | 缝焊的连接侧车 | 采集代码已加，`SeamLine_Type` 是否满足「容器 part id == 连接 id」**未实测**；规则不成立时 `conn_map.with_fe == 0` 并打印 `!!` |
 | 焊点/胶粘侧车 | 20 点 / 20 件子集真跑通过（37 砖、338 砖逐位对平）；**全量 4 734 点还没带侧车重跑过**，已交付的两份 deck 没有侧车 |
 | class5 副车架的网格与焊缝 | 全链路真跑（24.1.2），但材料是假设的 `STEEL_DC04`（E 210000 / ν 0.3 / ρ 7.85e-9），**没有项目材料表**；装配 deck 有 29 条 <1.5 mm 短边（最短 0.266 mm）未处理，源头是焊缝节点插入切壳（壳 +143 与之吻合） |
+| 体积门的几何基准 | `volume_geom.run()` 需真 ANSA，只有 `shell_volume()` 用 fake 实体离线测过；25 件 class5 实测偏差 -0.90% ~ -0.09%（均值 -0.44%），**没有在其他车型/其他壁厚上验证过**。厚度内外同时偏的情况这道门抓不到 |
 | 焊道分块兜底（`seam_chunks`） | 22 条难接焊缝切 97 段，只有 13 段接上；成功率低，别当作最终手段，只在「单板凸台/加强筋」处兜底 |
 | 焊接螺母与橡胶件的处理 | class5 里按接口处理（不进壳网格、不建 CBUSH/CBAR），**这是判断不是验证**：对偶件不在模型内，没有两侧结构可连 |
 
@@ -154,7 +160,9 @@ tools/                 build_api_index.py（API 索引）、switch_ansa.py（切
 - **GitHub CI 装最新依赖**：mcp 2.x 会顶掉 1.x；锁版本要写在 `requirements.txt` 里，不能只靠本机环境。
 - **`bash -e` 会让「预期非 0 退出码」的测试步骤直接失败**：捕获退出码前先 `set +e`。
 - **文件编码/行尾**：仓库里混有 CRLF/LF，`git add` 会提示；功能不受影响，不要为了消除提示批量重写文件。
+- **`~/.workbuddy/skills/` 是安装副本，不是仓库**：它不会跟着 git 提交更新。12-08 的 class5 全链路跑在 11-17 ~ 12-05 分批复制的旧快照上，把 12-07 已修的多实例 bug 和 abspath 修复**重新发现、重新修了一遍**。判断脚本版本先比对文件内容，别看目录名；跑仓库里的流程别用指向 `~/.workbuddy/skills/` 的绝对路径 `exec`/`open`，那会绕过 `scripts_dir()` 的仓库优先规则（`28fff35`）。
 - **本机 pip 下载 `files.pythonhosted.org` 只有 ~25 KB/s**，装大包改用镜像 + 本地安装；`pip` 对清华索引会静默返回 none。
+- **跑第 2 节的服务端测试要用 `.venv\Scripts\python.exe`**：系统 `python` 没装 `mcp`，`test_ledger` / `test_launch_home` / `test_fmt` / `test_mcp` 会一起报「Install either series」，看起来像代码回归。技能自己的离线套件只用标准库，系统 python 即可。
 - **ANSA 的 `DEFINED=NO`**：不翻成 YES 就导出，MAT1 会被静默丢掉，PSHELL 仍指向 MID 1。
 - **类型名用 deck 卡名**：Nastran deck 里是 `GRID` 不是 `NODE`。
 - **`ansa_shutdown` 之后本会话的 `mcp__ansa` 工具会消失**：服务端进程随 ANSA 一起退出，

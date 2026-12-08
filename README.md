@@ -429,6 +429,21 @@ exec(open(r"<skill>/scripts/process_folder.py", encoding="utf-8").read(), global
 RESULT["summary"]["issues"]      # 必须汇报，不能只报成功数
 ```
 
+`process_folder.py` / `parallel_batch.py` 另有 `target_length`（批量用 `--target`），
+会复制一份 mpar 并改写 `target_element_length`，不必手改参数文件。`mpar` /
+`qual` 路径不存在会打印 WARNING，不再静默回落 ANSA 默认值。
+
+**体积门（`0f-bis`）**：抽完中面还要证明网格体积等于几何体积。先在 ANSA 内用
+`volume_geom.py` 对原始面划 2.5 mm 面网格、用散度定理算封闭实体体积，再
+`volume_check.py` 比对每个 `.nas` 的 `A_mesh × T`，或 `make_summary.py --geom`
+把判定并进汇总表。超差 exit 1；无基准的件单列 `体积无法校验清单.csv`。
+这道门看不见「厚度内外同时偏」，只抓配错面。
+
+```bash
+python scripts/volume_check.py --parts <out> --geom <out>/_volume_geom.json --out <out>
+python scripts/make_summary.py --out <out> --target 5.0 --geom <out>/_volume_geom.json
+```
+
 批量跑大目录的做法：每件追加一行到 `_progress.jsonl`；`limit` 分块；需要更快时开 3 个 ANSA 实例，
 用 `only=<文件名清单>` 切不相交的子集、各自的 `_progress_w<n>.jsonl`、`write_summary=False`
 （并发重写同一个 CSV 会冲突）。
@@ -511,6 +526,10 @@ python tests/test_baseline.py        # 离线，基线文件自检；给 out_dir
 python tests/test_mcp.py             # MCP stdio 契约，不启动 ANSA
 python tests/test_server.py batch    # 真实 batch 实例，跑完自动退出
 python tests/test_gui_tools.py       # 真实 gui 实例，验截图/菜单/异步任务
+python skills/ansa-midsurface-mesh/tests/test_volume_check.py   # 体积门，离线
+python skills/ansa-midsurface-mesh/tests/test_target_length.py  # --target，离线
+python skills/ansa-seam-weld/tests/test_connection_fixes.py     # 连接侧修复，离线
+python skills/ansa-bolt-connection/tests/test_bolt_files.py      # 螺栓输入，离线
 ```
 
 前四条不占 license，装完先跑它们。见 [tests/README.md](tests/README.md)。

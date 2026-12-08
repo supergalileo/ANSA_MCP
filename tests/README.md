@@ -53,21 +53,36 @@ python skills/ansa-adhesive-connection/tests/test_adh_audit.py    # plate pairin
 python skills/ansa-adhesive-connection/tests/test_adh_verify.py   # deck gates, brick thickness
 ```
 
-The meshing skill ships its own offline suites (49 checks, no ANSA, no licence):
+The meshing skill ships its own offline suites (no ANSA, no licence):
 
 ```bash
 python skills/ansa-midsurface-mesh/tests/test_nas_checks.py
 python skills/ansa-midsurface-mesh/tests/test_material_binding.py
 python skills/ansa-midsurface-mesh/tests/test_delivery_io.py
 python skills/ansa-midsurface-mesh/tests/test_process_part_glue.py
+python skills/ansa-midsurface-mesh/tests/test_split_instances.py
+python skills/ansa-midsurface-mesh/tests/test_split_classes.py
 python skills/ansa-midsurface-mesh/tests/test_parallel_batch_reset.py  # --reset clears both journals
+python skills/ansa-midsurface-mesh/tests/test_volume_check.py           # 13: fixed-8-column .nas, volume gate, divergence theorem
+python skills/ansa-midsurface-mesh/tests/test_target_length.py          # 7: mpar rewrite and --target plumbing
 ```
 
-The seam-weld skill ships one offline suite (no ANSA, no licence):
+The seam-weld skill ships two offline suites (no ANSA, no licence):
 
 ```bash
 python skills/ansa-seam-weld/tests/test_seam_final_export.py  # deck export + RBE2 read-back
+python skills/ansa-seam-weld/tests/test_connection_fixes.py   # 10: no-FE detection, fe_type, rigid-element cleanup
 ```
+
+The bolt skill ships one (no ANSA, no licence):
+
+```bash
+python skills/ansa-bolt-connection/tests/test_bolt_files.py    # 4: CAD suffixes, missing paths, skipped report
+```
+
+`volume_geom.run()` still needs a real ANSA; only its `shell_volume()` is covered
+offline, with fake entities. The bolt suite injects a fake `ansa` module because
+`bolt_connection.py` imports it unconditionally at module level.
 
 `test_gui_tools.py` needs `ANSA_HOME` set, and it launches its own instance:
 IAP accepts a single client, so it cannot share the connection the MCP server

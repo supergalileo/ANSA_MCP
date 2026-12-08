@@ -83,8 +83,8 @@ an agent with no context welded the wrong (or no) model and still saw success. N
 |---|---|---|
 | `seam_extract.py` | `extract(PARAMS)` | `folder` |
 | `seam_build.py` | `run(PARAMS)` | `nas_dir`, `seams_json`, `fe_type` |
-| `seam_chunks.py` | `run(PARAMS)` | `bad_json`, `probe_xml` |
-| `seam_final.py` | `run(PARAMS)` | `probe_xml` (optional: `nas`, `delete_unused`, `out_json`) |
+| `seam_chunks.py` | `run(PARAMS)` | `bad_json`, `probe_xml` (optional: `fe_type`) |
+| `seam_final.py` | `run(PARAMS)` | `probe_xml` (optional: `nas`, `delete_unused`, `delete_no_fe`, `out_json`) |
 | `rbe2_to_bar.py` | `run(PARAMS)` | `work_dir` |
 | `solid_rep.py` | `run(PARAMS)` | none, but `PARAMS` must be non-empty |
 | `shell_rep.py` | `run(PARAMS)` | none, but `PARAMS` must be non-empty |
@@ -175,6 +175,7 @@ empty while a wider radius was being tried.
 ```python
 PARAMS = {"bad_json": r"D:/case/_bad_ids.json",          # the ids seam_build lost
           "probe_xml": r"D:/case/_chunk_probe.xml",
+          "fe_type": "RBE2",                             # or the quad rep used by shell_rep
           "xml_out": r"D:/case/_conns.xml",
           "out_json": r"D:/case/_seam_chunks.json"}
 exec(open(r"<skill>/scripts/seam_chunks.py", encoding="utf-8").read(), globals())
@@ -183,13 +184,24 @@ RESULT
 
 Cuts each failing line into ~20 mm pieces and re-runs the same chain on the
 pieces. On the reference model 22 seams produced 97 pieces, 13 of which welded.
-Keep the original connection until its pieces exist.
+Keep the original connection until its pieces exist. `fe_type` defaults to
+`RBE2`; pass the same representation the main pass used, or the chunk pass puts
+rigid spiders back into a quad-welded deck.
+
+Two-part connectivity is not proof of a weld: `seam_final` reports
+`n_conn_no_fe` for connections that name two plates but own no element (the quad
+patterns refuse a joint they do not recognise without falling back). Use
+`delete_no_fe` to remove them rather than counting them as delivered.
+`shell_rep` reports `degenerate_removed` (unclaimed RBE2 / stunted RBE3) and
+`orphan_properties`; the latter is reported, never deleted - removing a PSHELL
+on a loaded deck once renumbered every GRID.
 
 ### 5. Accept and export
 
 ```python
 PARAMS = {"probe_xml": r"D:/case/_final_probe.xml",
           "delete_unused": True,
+          "delete_no_fe": True,
           "nas": r"D:/case/seam_welded.nas",
           "out_json": r"D:/case/_seam_final.json"}
 exec(open(r"<skill>/scripts/seam_final.py", encoding="utf-8").read(), globals())
