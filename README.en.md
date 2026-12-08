@@ -24,7 +24,8 @@ Protocol (IAP)**: scripts run inside the ANSA process against the real database.
   per-part exception lists, and a read-back gate on every exported deck.
 - **Joints** — bolt (2×RBE2 + CBAR), spot weld (ACM CHEXA + RBE3, per-layer),
   seam weld (RBE2 / CBAR / CHEXA+RBE3 /
-  shared-node CQUAD4), rubber bushing (2×RBE2 + CBUSH/PBUSH).
+  shared-node CQUAD4), adhesive (CHEXA + RBE3, thickness = shell gap),
+  rubber bushing (2×RBE2 + CBUSH/PBUSH).
 - **Escape hatch** — `ansa_run_python` runs arbitrary ANSA Python when no wrapper
   exists yet.
 
@@ -186,9 +187,9 @@ CI runs only the offline set (`.github/workflows/offline-tests.yml`) on Python
 - **Deck type names.** In a Nastran deck nodes are `GRID` (not `NODE`); a wrong
   name silently returns zero entities.
 - **No assembly solver setup.** Parts are meshed independently; joints are the
-  five skills above — bolt, seam weld, spot weld (ACM: CHEXA + RBE3, layer count
-  measured, 2T/3T/4T) and bushing. Adhesive lines and hemming are **not**
-  implemented.
+  skills above — bolt, seam weld, spot weld (ACM: CHEXA + RBE3, layer count
+  measured, 2T/3T/4T), adhesive (adhesive: CHEXA + RBE3, thickness = shell gap)
+  and bushing. Hemming is **not** implemented.
 - **Engineering judgement stays human.** Tools report counts, diffs and
   structural checks; they do not decide whether the result is right.
 - **Version coverage is one release deep.** 24.1.2 is measured; 23.x is claimed,

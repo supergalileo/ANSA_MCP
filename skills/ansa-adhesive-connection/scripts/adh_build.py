@@ -1,4 +1,7 @@
-"""Build adhesive connections as ACM (hexa + RBE3) from adhesive-face CAD bodies.
+"""Build adhesive connections (hexa + RBE3) from adhesive-face CAD bodies.
+
+This is the **adhesive** skill. "ACM" is the spot-weld term; do not carry it
+over here - the sidecar and the reports say `adhesive`.
 
     PARAMS = {
         "catpart":    r"D:/case/R001_ADHESIVE.CATPart",   # the connection library
@@ -10,7 +13,7 @@
         "force_gap": 0.3,              # thickness forced into collapsed bricks
         "force_collapsed": True,       # False = report them and leave the gap alone
         "probe_xml":  r"D:/case/_adh_conns.xml",
-        "export_nas": r"D:/case/adh_ACM.nas",
+        "export_nas": r"D:/case/adh_bond.nas",
         "out_json":   r"D:/case/_adh_build.json",
     }
     exec(open(r"<skill>/scripts/adh_build.py", encoding="utf-8").read(), globals())
@@ -452,7 +455,7 @@ def _conn_row(b, group_name, solids, spiders, rbe2):
         "group": group_name,
         "layers": "",
         "dia": "",
-        "rep": "RBE2" if (not solids and rbe2) else ("ACM" if solids else "none"),
+        "rep": "RBE2" if (not solids and rbe2) else ("adhesive" if solids else "none"),
         "bricks": len(solids), "rbe3": len(spiders), "rbe2": len(rbe2),
         "brick_eids": eid_ranges([el._id for el in solids]),
         "rbe3_eids": eid_ranges([el._id for el in spiders]),

@@ -1,7 +1,7 @@
 """Offline gate on an adhesive deck: solvable, and is the brick thickness the gap?
 
-    python scripts/adh_verify.py adh_ACM.nas --out _verify.json \
-        --map BIW_adh_ACM.connections.csv
+    python scripts/adh_verify.py adh_bond.nas --out _verify.json \
+        --map BIW_adh_bond.connections.csv
 
 Checks, all read from the exported file:
 

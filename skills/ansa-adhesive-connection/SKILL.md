@@ -1,14 +1,18 @@
 ---
 name: ansa-adhesive-connection
-description: Build adhesive connections in ANSA from adhesive-face CAD bodies (胶带/结构胶/玻璃胶/隔震胶), as ACM — a hexa brick chain with an RBE3 spider on each plate — with the brick thickness following the shell gap, an adhesive material on every PSOLID, and one property/part per adhesive class. Reads the adhesive library, picks the two plates on each side of each bead, writes the connectivity explicitly, realises AdhesiveFace_RBE3_HEXA_RBE3, and reports every bond that collapsed or could not reach two plates. Use for requests such as "胶粘连接", "结构胶/玻璃胶/隔震胶建出来", "胶层用 RBE3+六面体", "胶厚按 shell gap", "adhesive as ACM", "glue line FE", "bond panels with adhesive", or whenever a BIW shell model needs its adhesive beads turned into solver-ready joints without sharing nodes.
+description: Build adhesive connections in ANSA from adhesive-face CAD bodies (胶带/结构胶/玻璃胶/隔震胶), as adhesive bonds — a hexa brick chain with an RBE3 spider on each plate — with the brick thickness following the shell gap, an adhesive material on every PSOLID, and one property/part per adhesive class. Reads the adhesive library, picks the two plates on each side of each bead, writes the connectivity explicitly, realises AdhesiveFace_RBE3_HEXA_RBE3, and reports every bond that collapsed or could not reach two plates. Use for requests such as "胶粘连接", "结构胶/玻璃胶/隔震胶建出来", "胶层用 RBE3+六面体", "胶厚按 shell gap", "adhesive bond", "glue line FE", "bond panels with adhesive", or whenever a BIW shell model needs its adhesive beads turned into solver-ready joints without sharing nodes.
 agent_created: true
 ---
 
-# ANSA adhesive connections as ACM (hexa + RBE3)
+# ANSA adhesive connections (hexa + RBE3)
 
 Turn the adhesive library into solver-ready bonds: one connection per adhesive
 body, **exactly two plates** attached, bricks whose thickness is the shell gap,
 an adhesive material on every property, and one property/part per adhesive class.
+
+> **Naming.** This skill is **adhesive**, not "ACM". ACM is the spot-weld term
+> (`ansa-spot-weld`); writing glue lines as ACM in reports and decks has already
+> caused confusion here, so the words to use are *adhesive / 胶粘 / 胶层 / 胶接*.
 
 ## What the result must contain
 
@@ -61,7 +65,7 @@ plate A ──RBE3 spider──┘
 
 ```
 scripts/adh_audit.py    plates per body + class,      offline, no licence
-scripts/adh_build.py    attach + ACM + material,      INSIDE ANSA
+scripts/adh_build.py    attach + realise + material,  INSIDE ANSA
 scripts/adh_verify.py   deck gates + brick thickness, offline
 ```
 
@@ -100,7 +104,7 @@ PARAMS = {
     "material":   {"name": "adhesive", "E": 2000.0, "NU": 0.4, "RHO": 1.2e-9},
     "group_parts": True, "group_prefix": "ADH",
     "probe_xml":  r"D:/case/_adh_conns.xml",
-    "export_nas": r"D:/case/adh_ACM.nas",
+    "export_nas": r"D:/case/adh_bond.nas",
     "out_json":   r"D:/case/_adh_build.json",
 }
 exec(open(r"<skill>/scripts/adh_build.py", encoding="utf-8").read(), globals())
@@ -137,8 +141,8 @@ into the main call: one call cannot both follow the gap and force it.
 ### 2. Verify
 
 ```bash
-python scripts/adh_verify.py adh_ACM.nas --out _verify.json \
-    --map adh_ACM.connections.csv
+python scripts/adh_verify.py adh_bond.nas --out _verify.json \
+    --map adh_bond.connections.csv
 ```
 
 Blocking gates: material closure, at least one solid, well-formed solids, no
@@ -230,13 +234,13 @@ mid-surfaces coincide there — reported, not hidden.
 ## Reporting
 
 Three claims, kept apart: the connection exists with two plates; the bond
-produced elements; the bond is engineering-valid. An ACM bond is a stiffness
+produced elements; the bond is engineering-valid. An adhesive bond is a stiffness
 representation with the adhesive's E — it is not a failure model, and the
 collapsed bricks must be named rather than counted as success.
 
 ## Bundled resources
 
 - `scripts/adh_audit.py` — plates per body, class, node-sampled gap (offline).
-- `scripts/adh_build.py` — explicit connectivity, ACM, material, grouping, export.
+- `scripts/adh_build.py` — explicit connectivity, realisation, material, grouping, export.
 - `scripts/adh_verify.py` — deck gates plus brick-thickness distribution (offline).
 - `tests/` — offline: audit pairing and class rules, deck gates and thickness.

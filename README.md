@@ -5,13 +5,14 @@
 用 MCP 客户端（WorkBuddy / Claude Code / Cursor / Codex）直接驱动 **BETA CAE ANSA** 干活：
 查模型、划网格、抽中面、赋厚度、截图、导出求解器文件、执行任意 ANSA Python。
 
-附带六个可复用的 Agent Skill：**抽中面划壳网格**、**螺栓连接**、**焊缝连接（刚接/弹性杆/实体/四边形四种表示）**、**焊点连接（ACM：六面体 + RBE3，按层数 2T/3T/4T/5T 分组）**、**胶粘连接（ACM：六面体 + RBE3，胶厚按 shell gap，按胶型分组）**、**橡胶衬套连接（零长度 / 真实长度 CBUSH）**，
+附带六个可复用的 Agent Skill：**抽中面划壳网格**、**螺栓连接**、**焊缝连接（刚接/弹性杆/实体/四边形四种表示）**、**焊点连接（ACM：六面体 + RBE3，按层数 2T/3T/4T/5T 分组）**、**胶粘连接（adhesive：六面体 + RBE3，胶厚按 shell gap，按胶型分组）**、**橡胶衬套连接（零长度 / 真实长度 CBUSH）**，
 以及一组模型状态工具（**快照 / 差异 / 结构自检**），用来回答「这一步到底改了什么、模型还完整吗」。
 
 > **English summary.** An MCP server that drives a live BETA CAE ANSA session over the
 > official Inter ANSA Protocol, plus reusable agent skills for mid-surface meshing,
-> bolted joints, seam welds, spot welds and adhesive bonds (both ACM: hexa +
-> RBE3) and rubber bushings (CBUSH). The server adds idempotent write operations (`operation_id`),
+> bolted joints, seam welds, spot welds (ACM: hexa + RBE3) and adhesive bonds
+> (adhesive: hexa + RBE3, thickness follows the shell gap) and rubber bushings
+> (CBUSH). The server adds idempotent write operations (`operation_id`),
 > an explicit `OUTCOME_UNKNOWN` state for lost responses, and layered evidence so a
 > caller can tell "the API returned" apart from "the model actually changed".
 > ANSA 24.1.2 (23.0.0+), Windows, MIT.
@@ -20,7 +21,7 @@
 实测环境 ANSA 24.1.2；随包的 API 索引取自 23.1.1 安装目录（5 689 条函数），
 装的是别的版本就用 `tools/build_api_index.py` 重建，见 [USAGE.md](USAGE.md) 第 9 节。
 最近两版：2026-12-05 新增 `ansa-spot-weld`（焊点 ACM，层数由 ANSA 投影实测）与
-`ansa-adhesive-connection`（胶粘 ACM，胶厚按 shell gap）；
+`ansa-adhesive-connection`（胶粘 adhesive，胶厚按 shell gap）；
 2026-11-28 新增 `ansa-bushing-connection`（CBUSH/PBUSH 橡胶衬套）。
 
 ---
@@ -69,9 +70,9 @@
 | `skills/ansa-spot-weld/scripts/spot_audit.py` | 离线核查：每点半径内几块板、最近节点、判定（不需要 ANSA） |
 | `skills/ansa-spot-weld/scripts/spot_build.py` | 从高层数往下降 `find_exactly` 定层数，分组挂件，ACM 转 FE，失败点 RBE2 兜底 |
 | `skills/ansa-spot-weld/scripts/spot_verify.py` | deck 门禁：PSOLID→MAT1 闭环、CHEXA 节点齐、自由节点 |
-| `skills/ansa-adhesive-connection/` | 胶粘 Skill：胶带面 → 两侧选板 → ACM（CHEXA + RBE3），胶厚按 shell gap |
+| `skills/ansa-adhesive-connection/` | 胶粘 Skill：胶带面 → 两侧选板 → adhesive（CHEXA + RBE3），胶厚按 shell gap |
 | `skills/ansa-adhesive-connection/scripts/adh_audit.py` | 离线：每颗胶体两侧的两块板、胶型（结构胶/胶块/隔震胶）、gap 提示 |
-| `skills/ansa-adhesive-connection/scripts/adh_build.py` | 显式连通性 + ACM + 胶材料 + 按胶型分 PSOLID/part |
+| `skills/ansa-adhesive-connection/scripts/adh_build.py` | 显式连通性 + adhesive 实现 + 胶材料 + 按胶型分 PSOLID/part |
 | `skills/ansa-adhesive-connection/scripts/adh_verify.py` | deck 门禁 + 砖厚分布（即胶厚），塌陷砖计数 |
 
 接手这个仓库、或在新会话里继续开发，先读 [HANDOFF.md](HANDOFF.md)：当前状态、硬约定、未验证项、待办与踩过的坑。
@@ -518,7 +519,7 @@ python tests/test_gui_tools.py       # 真实 gui 实例，验截图/菜单/异�
 - **连接做了四类**：螺栓（`ansa-bolt-connection`：2 RBE2 + 1 CBAR）、缝焊
   （`ansa-seam-weld`：RBE2 / CBAR / 实体 CHEXA+RBE3 / 四边形共节点）、点焊
   （`ansa-spot-weld`：ACM，按 ANSA 投影实测层数分组）、胶粘
-  （`ansa-adhesive-connection`：ACM，胶厚按 shell gap，按胶型分组）。
+  （`ansa-adhesive-connection`：adhesive，胶厚按 shell gap，按胶型分组）。
   包边（`Hemming_Type`）尚未实现。
 - **胶接只接两块板**：`AdhesiveFace_Type` 传三个连通性时第三个会被静默丢掉，
   实测 3 串进、2 pid 出；多层胶要按对建。

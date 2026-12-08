@@ -7,6 +7,20 @@ README / USAGE 不再各自写版本号，改动到这里就同步。
 
 ## 2026-12-08
 
+### 改：胶粘不叫 ACM，统一叫 adhesive
+
+`ACM` 是 BETA 里点焊那套「六面体 + RBE3」表示的叫法，挪到胶粘上就是错的称呼。
+本次把**所有指胶粘的地方**从 ACM 改成 adhesive：README 的技能列表/目录表/连接四类、
+USAGE 的技能表与边界、`ansa-adhesive-connection/SKILL.md` 的 description（触发词里
+的 `"adhesive as ACM"` 也删了）、脚本 docstring 与示例文件名（`adh_ACM.nas` →
+`adh_bond.nas`）、HANDOFF 的技能表与待办。侧车 CSV 的 `rep` 列对胶粘写 `adhesive`
+（点焊仍写 `ACM`），`test_adh_verify.py` 的 fixture 同步。
+
+点焊（`ansa-spot-weld`）那边仍叫 ACM —— 那是它的原始语境，不改。
+本文件里 2026-12-05 / 12-07 的**历史条目保留原文**（当时就是这么写的），
+以本条为准。另外英文 README 的「adhesive 未实现」改成已实现（它在 12-05 就做完了，
+一直没同步）。
+
 ### 修：`ansa_attach` 连错端口会先把手里的会话掐掉
 
 `attach()` 先 `_close_client()` 再连新端口。端口写错（或那个 ANSA 已经退出）时，

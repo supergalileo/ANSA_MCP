@@ -149,7 +149,7 @@ class TestConnMap(unittest.TestCase):
         head = ("conn_id,conn_type,source,body,plates,x,y,z,group,layers,dia,rep,"
                 "bricks,rbe3,rbe2,brick_eids,rbe3_eids,rbe2_eids\n")
         row = ("100005,AdhesiveFace_Type,R001_ADHESIVE.CATPart,SHELL52,61|166,"
-               ",,,ADH_STRUCT,,,ACM,1,1,0,%s,%s,\n" % (bricks, rbe3))
+               ",,,ADH_STRUCT,,,adhesive,1,1,0,%s,%s,\n" % (bricks, rbe3))
         return self.write("m.csv", head + row)
 
     def test_matching_map_passes(self):
