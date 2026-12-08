@@ -127,6 +127,60 @@ def census(deck):
     return {t: len(base.CollectEntities(deck, None, t)) for t in KINDS}
 
 
+def cleanup_rigid(conns, deck):
+    """Drop rigid elements no connection claims; report unused properties.
+
+    Realising a quad pattern leaves rigid elements behind that belong to no
+    connection. Two kinds, both silent:
+      * RBE2 - OVERLAP-SHELL builds quads and RBE3-SHELL-RBE3 builds RBE3, so
+        any RBE2 here comes from the manager probing; the ones measured were
+        0.005-0.05 mm long. They pass a 1e-6 coincidence test but are still
+        degenerate elements the solver rejects.
+      * RBE3 with fewer than two nodes - constrains nothing.
+    The test is "does a connection claim it", not "is it short": GetFirstFeRep
+    answers only the *first* FE of a connection and the fallback owns hundreds
+    of RBE3, so deleting every unreferenced rigid element would strip the
+    fallback welds. RBE2 is safe because nothing else creates one.
+
+    Properties are reported, not deleted - removing a PSHELL on a loaded deck
+    once renumbered every GRID, which is far worse than a few unused cards.
+    """
+    owned = set()
+    for c in conns:
+        try:
+            fe = connections.GetFirstFeRep(c)
+        except Exception:  # noqa: BLE001
+            fe = None
+        if fe is not None:
+            owned.add(fe._id)
+    degenerate = {}
+    kill_rbe2 = [e for e in base.CollectEntities(deck, None, "RBE2")
+                 if e._id not in owned]
+    kill_rbe3 = [e for e in base.CollectEntities(deck, None, "RBE3")
+                 if len(base.CollectEntities(deck, e, "GRID")) < 2]
+    for t, kill in (("RBE2", kill_rbe2), ("RBE3", kill_rbe3)):
+        if kill:
+            base.DeleteEntity(kill)
+            degenerate[t] = len(kill)
+    if degenerate:
+        print("  removed degenerate rigid elements: %s" % degenerate)
+
+    used = set()
+    for t, f in (("SHELL", "PID"), ("SOLID", "PID"), ("CBAR", "PID")):
+        for e in base.CollectEntities(deck, None, t):
+            try:
+                v = e.get_entity_values(deck, [f]).get(f)
+            except Exception:  # noqa: BLE001
+                v = None
+            if v is not None:
+                used.add(v._id if hasattr(v, "_id") else v)
+    orphan_props = [p._id for p in base.CollectEntities(deck, None, "PSHELL")
+                    if p._id not in used]
+    if orphan_props:
+        print("  properties with no element: %d %s" % (len(orphan_props), orphan_props[:10]))
+    return degenerate, orphan_props
+
+
 def run(params):
     deck = constants.NASTRAN
     if params.get("model"):
@@ -212,6 +266,8 @@ def run(params):
                 failed.append(c._id)
         print("  still without FE after fallback: %d %s" % (len(failed), failed[:10]))
 
+    degenerate, orphan_props = cleanup_rigid(conns, deck)
+
     report = {
         "fe_rep": fe_rep,
         "fallback_rep": fb_rep,
@@ -227,6 +283,8 @@ def run(params):
         "rbe3": c1["RBE3"],
         "weld_positions_failed": len(bad or []),
         "no_fe_connections": failed,
+        "degenerate_removed": degenerate,
+        "orphan_properties": orphan_props,
     }
 
     if params.get("restore_properties"):

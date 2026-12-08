@@ -90,6 +90,23 @@ def _export_deck(params, report):
     return nas
 
 
+def connections_without_fe(conns):
+    """Connections that name two parts but own no FE representation.
+
+    The quad patterns refuse a joint they do not recognise without falling
+    back, so counting the XML alone reports welds the deck does not carry.
+    """
+    no_fe = []
+    for c in conns:
+        try:
+            fe = connections.GetFirstFeRep(c)
+        except Exception:  # noqa: BLE001
+            fe = None
+        if not fe:
+            no_fe.append(c)
+    return no_fe
+
+
 def run(params):
     deck = constants.NASTRAN
     report = {}
@@ -103,16 +120,27 @@ def run(params):
 
     good = [c for c in conns if npid.get(c._id, 0) >= 2]
     bad = [c for c in conns if npid.get(c._id, 0) < 2]
+    # Two parts is necessary, not sufficient: a connection can name both plates
+    # and still own no element - the quad patterns refuse a joint they do not
+    # recognise and do not fall back. Counting only the XML says "149 welds" for
+    # a model that carries 135.
+    no_fe = connections_without_fe(good)
     report["n_conn_total"] = len(conns)
     report["n_conn_two_parts"] = len(good)
     report["n_conn_unused"] = len(bad)
-    print("connections: %d total, %d welded to two parts, %d unused"
-          % (len(conns), len(good), len(bad)))
+    report["n_conn_no_fe"] = len(no_fe)
+    report["conn_no_fe"] = [c._id for c in no_fe]
+    print("connections: %d total, %d welded to two parts, %d unused, %d without FE"
+          % (len(conns), len(good), len(bad), len(no_fe)))
 
     if params.get("delete_unused") and bad:
         base.DeleteEntity(bad)
         report["deleted_unused"] = len(bad)
         print("deleted %d unused connections" % len(bad))
+    if params.get("delete_no_fe") and no_fe:
+        base.DeleteEntity(no_fe)
+        report["deleted_no_fe"] = len(no_fe)
+        print("deleted %d connections with no FE representation" % len(no_fe))
 
     # --- FE side -----------------------------------------------------------
     rbe2 = base.CollectEntities(deck, None, "RBE2")

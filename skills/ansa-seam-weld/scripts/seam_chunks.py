@@ -65,6 +65,24 @@ def _pids_by_id(path):
     return out
 
 
+def realize_chunks(good, deck, params, report):
+    """Realise the positioned chunks with the caller's FE representation.
+
+    Hard-coding RBE2 here puts rigid spiders back into a deck whose seams are
+    quad. `fe_type` is a parameter for exactly that reason.
+    """
+    fe_type = params.get("fe_type") or "RBE2"
+    before = len(base.CollectEntities(deck, None, "RBE2"))
+    n = connections.RealizeConnections(good, {"SeamLine_Type": fe_type})
+    after = len(base.CollectEntities(deck, None, "RBE2"))
+    report["realized"] = n
+    report["fe_type"] = fe_type
+    report["rbe2_added"] = after - before
+    print("chunks realized %d/%d with %s, RBE2 +%d"
+          % (n or 0, len(good), fe_type, after - before))
+    return n
+
+
 def run(params):
     deck = constants.NASTRAN
     ids = json.load(open(params["bad_json"], encoding="utf-8"))
@@ -133,12 +151,7 @@ def run(params):
 
         good = [c for c in made if c not in left]
         if good:
-            before = len(base.CollectEntities(deck, None, "RBE2"))
-            n = connections.RealizeConnections(good, {"SeamLine_Type": "RBE2"})
-            after = len(base.CollectEntities(deck, None, "RBE2"))
-            report["realized"] = n
-            report["rbe2_added"] = after - before
-            print("chunks realized %d/%d, RBE2 +%d" % (n or 0, len(good), after - before))
+            realize_chunks(good, deck, params, report)
 
     if params.get("delete_originals") and originals:
         base.DeleteEntity(originals)

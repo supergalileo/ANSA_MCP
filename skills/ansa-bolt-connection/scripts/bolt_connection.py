@@ -106,14 +106,29 @@ def _grab(centre, radius, v, p0, s_lo, s_hi, pos):
 # --------------------------------------------------------------------------- #
 # stage 1 — bolt axes from the solid geometry
 # --------------------------------------------------------------------------- #
+BOLT_EXT = (".catpart", ".stp", ".step", ".igs", ".iges", ".x_t", ".x_b", ".jt")
+
+
 def _bolt_files(bolts):
-    files = []
+    """Expand the input: a directory contributes every CAD file in it.
+
+    This used to accept only `.catpart` from a directory, so a folder of STEP
+    bolts produced an empty list and stage 1 answered `bolts: 0` without an
+    error - the build then ran on a model with no bolt axes and looked like a
+    geometry problem. A path that does not exist is reported too, instead of
+    being handed to base.Open.
+    """
+    files, missing = [], []
     for b in bolts:
         if os.path.isdir(b):
             files += [os.path.join(b, f) for f in sorted(os.listdir(b))
-                      if f.lower().endswith(".catpart")]
-        else:
+                      if f.lower().endswith(BOLT_EXT)]
+        elif os.path.isfile(b):
             files.append(b)
+        else:
+            missing.append(b)
+    if missing:
+        print("WARNING: %d bolt path(s) not found: %s" % (len(missing), missing[:5]))
     return files
 
 
@@ -123,10 +138,12 @@ def extract_axes(PARAMS):
     work = PARAMS["work_dir"]
     os.makedirs(work, exist_ok=True)
     out = []
+    skipped = []
     for f in _bolt_files(PARAMS["bolts"]):
         base.Open(f)                                    # replaces the model
         faces = base.CollectEntities(DECK, None, "FACE")
         if not faces:
+            skipped.append({"file": os.path.basename(f), "why": "no faces imported"})
             continue
         crv = base.CreateCurvesAtTubesCenterLine(faces)
         best = None
@@ -138,6 +155,9 @@ def extract_axes(PARAMS):
             if best is None or L > best[0]:
                 best = (L, c, info)
         if not best:
+            # A solid nut with no through hole answers here: it is not a bolt
+            # axis, and silently dropping it hides a real input problem.
+            skipped.append({"file": os.path.basename(f), "why": "no tube axis"})
             continue
         L, c, info = best
         p0 = base.EvaluateCurvePoint(c, 0.0)
@@ -148,8 +168,14 @@ def extract_axes(PARAMS):
                     "p0": [round(x, 3) for x in p0],
                     "p1": [round(x, 3) for x in p1]})
     path = os.path.join(work, "bolt_geo.json")
-    json.dump(out, open(path, "w"), indent=1)
-    return {"stage": "extract", "bolts": len(out), "path": path}
+    with open(path, "w") as fh:
+        json.dump(out, fh, indent=1)
+    if skipped:
+        print("WARNING: %d file(s) produced no axis: %s"
+              % (len(skipped), [s["file"] for s in skipped[:5]]))
+        with open(os.path.join(work, "bolt_skipped.json"), "w") as fh:
+            json.dump(skipped, fh, indent=1)
+    return {"stage": "extract", "bolts": len(out), "skipped": len(skipped), "path": path}
 
 
 # --------------------------------------------------------------------------- #
