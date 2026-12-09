@@ -25,7 +25,10 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 SRC = REPO / "skills"
-DEFAULT_DEST = Path(os.path.expanduser("~/.workbuddy/skills"))
+# Last resort only. `--dest` or `ANSA_SKILLS_DIR` wins, so other agents (Claude
+# Code, Cursor) and other machines do not need to edit this file.
+DEFAULT_DEST = Path(os.path.expanduser(
+    os.environ.get("ANSA_SKILLS_DIR") or "~/.workbuddy/skills"))
 SKIP_DIRS = {"__pycache__", ".pytest_cache", ".mypy_cache"}
 SKIP_SUFFIX = {".pyc", ".pyo"}
 
@@ -123,8 +126,9 @@ def install_hook() -> int:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="sync repo skills into an agent skill folder")
-    ap.add_argument("--dest", default=str(DEFAULT_DEST),
-                    help="target skill folder (default ~/.workbuddy/skills)")
+    ap.add_argument("--dest", default="",
+                    help="target skill folder; default: $ANSA_SKILLS_DIR, "
+                         "else the WorkBuddy skill folder")
     ap.add_argument("--check", action="store_true",
                     help="compare only; exit 1 when the copies differ")
     ap.add_argument("--no-prune", action="store_true",
@@ -137,7 +141,7 @@ def main(argv=None) -> int:
     if args.install_hook:
         return install_hook()
 
-    dest = Path(os.path.expanduser(args.dest))
+    dest = Path(os.path.expanduser(args.dest)) if args.dest else DEFAULT_DEST
     if not SRC.is_dir():
         print("no skills/ folder under %s" % REPO)
         return 2

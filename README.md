@@ -363,8 +363,8 @@ RESULT = run({
 `08_bolt` / `09_bushing` / `04_weld_spot` / `03_weld_seam` / `07_adhesive`；
 需要**实体网格**的铸件/锻件进 `11_solid`（按名称判定，按墙厚复核）；只有 `01_sheet` 进网格。
 
-安装：`python tools\sync_skills.py`（默认同步到 `~/.workbuddy/skills/`；
-Claude Code 用 `--dest ~/.claude/skills`）。
+安装：`python tools\sync_skills.py`（同步到 WorkBuddy 的技能目录；其它 agent 用
+`--dest <skill 目录>`，或设 `ANSA_SKILLS_DIR`）。
 
 用法（在 `ansa_run_python` 里执行）：
 

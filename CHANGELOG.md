@@ -19,7 +19,8 @@ README / USAGE 不再各自写版本号，改动到这里就同步。
 |---|---|
 | `python tools/sync_skills.py` | 仓库 `skills/` → 安装目录，按内容比对复制，并删掉仓库已移除的旧文件 |
 | `--check` | 只比对，有漂移 exit 1（可进脚本/CI） |
-| `--dest DIR` | 换目标（如 `~/.claude/skills`） |
+| `--dest DIR` | 换目标（另一个 agent 的技能目录，或另一台机器） |
+| env `ANSA_SKILLS_DIR` | 不给 `--dest` 时的默认目标；优先级 `--dest` > 环境变量 > WorkBuddy 默认 |
 | `--no-prune` | 保留仓库里已删除的文件 |
 | `--install-hook` | 写 `.git/hooks/pre-push`，推送前自动同步；找不到 `python` 会退回 `.venv` 解释器，且永不阻塞推送 |
 

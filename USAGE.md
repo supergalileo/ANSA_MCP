@@ -132,14 +132,16 @@ python tools\build_api_index.py
 
 ## 3. 装 Skill
 
-一条命令把六个技能同步到 agent 的 skill 目录（默认 `%USERPROFILE%\.workbuddy\skills`）：
+一条命令把六个技能同步到 agent 的 skill 目录（不指定就用 WorkBuddy 的技能目录）：
 
 ```bat
 python tools\sync_skills.py              :: 复制 + 清理仓库里已删除的旧文件
 python tools\sync_skills.py --check      :: 只比对，有漂移返回 1
-python tools\sync_skills.py --dest %USERPROFILE%\.claude\skills
+python tools\sync_skills.py --dest <其它 agent 的 skill 目录>
 python tools\sync_skills.py --install-hook   :: 装 pre-push 钩子，推送前自动同步
 ```
+
+目标目录也可以用环境变量 `ANSA_SKILLS_DIR` 指定，优先级：`--dest` > `ANSA_SKILLS_DIR` > WorkBuddy 默认。
 
 | 技能 | 目录 |
 |---|---|
