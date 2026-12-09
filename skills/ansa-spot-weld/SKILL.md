@@ -110,9 +110,9 @@ scripts/spot_verify.py    deck gates,               offline
 ### 0. Parse the connection library
 
 ```python
-PARAMS = {"folder": r"D:/case/refs",
+PARAMS = {"folder": r"<case>/refs",
           "pattern": r"R\d+_.*_WELD\.CATPart",   # optional file filter
-          "out_json": r"D:/case/_connections.json"}
+          "out_json": r"<case>/_connections.json"}
 exec(open(r"<skill>/scripts/spot_extract.py", encoding="utf-8").read(), globals())
 RESULT
 ```
@@ -149,14 +149,14 @@ cannot see it. Radius is a pre-filter, never a verdict.
 
 ```python
 PARAMS = {
-    "nas_dir":    r"D:/case/mesh",
-    "spots_json": r"D:/case/_spot_audit.json",
-    "probe_xml":  r"D:/case/_conns.xml",
+    "nas_dir":    r"<case>/mesh",
+    "spots_json": r"<case>/_spot_audit.json",
+    "probe_xml":  r"<case>/_conns.xml",
     "rep":        "RBE3-HEXA-RBE3",
     "fallback_rep": "RBE2",
     "distance": 5.0, "retry_distance": 8.0, "n_max": 5,
-    "export_nas": r"D:/case/spot_ACM.nas",
-    "out_json":   r"D:/case/_spot_build.json",
+    "export_nas": r"<case>/spot_ACM.nas",
+    "out_json":   r"<case>/_spot_build.json",
 }
 exec(open(r"<skill>/scripts/spot_build.py", encoding="utf-8").read(), globals())
 RESULT

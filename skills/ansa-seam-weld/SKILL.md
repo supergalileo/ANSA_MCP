@@ -75,7 +75,7 @@ scripts/seam_final.py    cleanup, acceptance numbers, deck export
 ### Passing parameters — every stage refuses to run without them
 
 There are **no default paths**. The scripts used to carry the reference model's
-folders (`D:/proj/beads`, `D:/out/weld`) and run themselves on a bare `exec()`, so
+folders (`<project>/beads`, `<out>/weld`) and run themselves on a bare `exec()`, so
 an agent with no context welded the wrong (or no) model and still saw success. Now
 `PARAMS` is mandatory and its required keys are checked before the stage starts:
 
@@ -102,7 +102,7 @@ Two equivalent ways to run a stage:
 
 ```python
 # 1. set PARAMS, then exec — the script runs itself with your parameters
-PARAMS = {"folder": r"D:/case/beads", "out_json": r"D:/case/_seam_lines.json"}
+PARAMS = {"folder": r"<case>/beads", "out_json": r"<case>/_seam_lines.json"}
 exec(open(r"<skill>/scripts/seam_extract.py", encoding="utf-8").read(), globals())
 RESULT                      # left behind by the exec
 
@@ -122,7 +122,7 @@ next stage should run itself again.
 ### 0. Audit the geometry first
 
 ```bash
-python scripts/seam_audit.py --nas-dir D:/out/parts --seams _seam_lines.json --radius 3
+python scripts/seam_audit.py --nas-dir <out>/parts --seams _seam_lines.json --radius 3
 ```
 
 Reports, per bead, the distance to the nearest shell node and how many **distinct
@@ -134,8 +134,8 @@ model 118 of 145 seams had two parts at 3 mm, 16 had one, 5 had none.
 ### 1. Extract the centerlines (ANSA)
 
 ```python
-PARAMS = {"folder": r"D:/case/beads",                    # one .stp/.step per bead
-          "out_json": r"D:/case/_seam_lines.json"}
+PARAMS = {"folder": r"<case>/beads",                    # one .stp/.step per bead
+          "out_json": r"<case>/_seam_lines.json"}
 exec(open(r"<skill>/scripts/seam_extract.py", encoding="utf-8").read(), globals())
 RESULT
 ```
@@ -149,11 +149,11 @@ measured and discarded; only the JSON survives. The axis comes from
 ### 2. Build the connections (ANSA)
 
 ```python
-PARAMS = {"nas_dir": r"D:/case/parts",                   # one .nas per meshed part
-          "seams_json": r"D:/case/_seam_lines.json",
+PARAMS = {"nas_dir": r"<case>/parts",                   # one .nas per meshed part
+          "seams_json": r"<case>/_seam_lines.json",
           "fe_type": "RBE2",                             # the only value honoured
-          "xml_out": r"D:/case/_conns.xml",
-          "out_json": r"D:/case/_seam_build.json"}
+          "xml_out": r"<case>/_conns.xml",
+          "out_json": r"<case>/_seam_build.json"}
 exec(open(r"<skill>/scripts/seam_build.py", encoding="utf-8").read(), globals())
 RESULT
 ```
@@ -173,11 +173,11 @@ empty while a wider radius was being tried.
 ### 4. Chunk what the manager still refuses
 
 ```python
-PARAMS = {"bad_json": r"D:/case/_bad_ids.json",          # the ids seam_build lost
-          "probe_xml": r"D:/case/_chunk_probe.xml",
+PARAMS = {"bad_json": r"<case>/_bad_ids.json",          # the ids seam_build lost
+          "probe_xml": r"<case>/_chunk_probe.xml",
           "fe_type": "RBE2",                             # or the quad rep used by shell_rep
-          "xml_out": r"D:/case/_conns.xml",
-          "out_json": r"D:/case/_seam_chunks.json"}
+          "xml_out": r"<case>/_conns.xml",
+          "out_json": r"<case>/_seam_chunks.json"}
 exec(open(r"<skill>/scripts/seam_chunks.py", encoding="utf-8").read(), globals())
 RESULT
 ```
@@ -199,11 +199,11 @@ on a loaded deck once renumbered every GRID.
 ### 5. Accept and export
 
 ```python
-PARAMS = {"probe_xml": r"D:/case/_final_probe.xml",
+PARAMS = {"probe_xml": r"<case>/_final_probe.xml",
           "delete_unused": True,
           "delete_no_fe": True,
-          "nas": r"D:/case/seam_welded.nas",
-          "out_json": r"D:/case/_seam_final.json"}
+          "nas": r"<case>/seam_welded.nas",
+          "out_json": r"<case>/_seam_final.json"}
 exec(open(r"<skill>/scripts/seam_final.py", encoding="utf-8").read(), globals())
 RESULT
 ```
@@ -217,10 +217,10 @@ empty; a GRID count mismatch is only printed. Without `nas` no deck is written.
 ### 6. Optional: make the weld elastic (RBE2 → CBAR)
 
 ```python
-PARAMS = {"work_dir": r"D:/case/weld",
+PARAMS = {"work_dir": r"<case>/weld",
           "diameter": 4.0,                               # bead diameter
-          "export_nas": r"D:/case/weld/seam_welded_bar.nas",
-          "out_json": r"D:/case/weld/_rbe2_to_bar.json"}
+          "export_nas": r"<case>/weld/seam_welded_bar.nas",
+          "out_json": r"<case>/weld/_rbe2_to_bar.json"}
 exec(open(r"<skill>/scripts/rbe2_to_bar.py", encoding="utf-8").read(), globals())
 RESULT
 ```
@@ -247,8 +247,8 @@ move.
 PARAMS = {"fe_rep": "RBE3-HEXA-RBE3",
           "width": 4.0,                                  # W — must be non-zero
           "height": 2.0,                                 # weld thickness, mm
-          "export_nas": r"D:/case/weld/seam_welded_solid.nas",
-          "out_json": r"D:/case/weld/_solid_rep.json"}
+          "export_nas": r"<case>/weld/seam_welded_solid.nas",
+          "out_json": r"<case>/weld/_solid_rep.json"}
 exec(open(r"<skill>/scripts/solid_rep.py", encoding="utf-8").read(), globals())
 RESULT
 ```
@@ -311,9 +311,9 @@ PARAMS = {"fe_rep": "OVERLAP-SHELL",
           "root_shells": "Single Row",
           "fallback_rep": "RBE3-SHELL-RBE3",
           "restore_properties": True,
-          "export_nas": r"D:/case/weld/seam_welded_quad.nas",
-          "save_ansa": r"D:/case/weld/seam_welded_quad.ansa",
-          "out_json": r"D:/case/weld/_shell_rep.json"}
+          "export_nas": r"<case>/weld/seam_welded_quad.nas",
+          "save_ansa": r"<case>/weld/seam_welded_quad.ansa",
+          "out_json": r"<case>/weld/_shell_rep.json"}
 exec(open(r"<skill>/scripts/shell_rep.py", encoding="utf-8").read(), globals())
 RESULT
 ```

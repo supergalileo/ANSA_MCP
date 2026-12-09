@@ -4,17 +4,17 @@ This is the **adhesive** skill. "ACM" is the spot-weld term; do not carry it
 over here - the sidecar and the reports say `adhesive`.
 
     PARAMS = {
-        "catpart":    r"D:/case/R001_ADHESIVE.CATPart",   # the connection library
-        "audit_json": r"D:/case/_adh_audit.json",         # from adh_audit.py
-        "nas_dir":    r"D:/case/mesh",                    # one .nas per meshed plate
+        "catpart":    r"<case>/R001_ADHESIVE.CATPart",   # the connection library
+        "audit_json": r"<case>/_adh_audit.json",         # from adh_audit.py
+        "nas_dir":    r"<case>/mesh",                    # one .nas per meshed plate
         "rep":        "AdhesiveFace_RBE3_HEXA_RBE3",
         "material":   {"name": "adhesive", "E": 2000.0, "NU": 0.4, "RHO": 1.2e-9},
         "group_parts": True, "group_prefix": "ADH",
         "force_gap": 0.3,              # thickness forced into collapsed bricks
         "force_collapsed": True,       # False = report them and leave the gap alone
-        "probe_xml":  r"D:/case/_adh_conns.xml",
-        "export_nas": r"D:/case/adh_bond.nas",
-        "out_json":   r"D:/case/_adh_build.json",
+        "probe_xml":  r"<case>/_adh_conns.xml",
+        "export_nas": r"<case>/adh_bond.nas",
+        "out_json":   r"<case>/_adh_build.json",
     }
     exec(open(r"<skill>/scripts/adh_build.py", encoding="utf-8").read(), globals())
     RESULT

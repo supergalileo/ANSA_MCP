@@ -1,7 +1,7 @@
 """Scan a folder of connection-reference CATParts and list every connection.
 
-    PARAMS = {"folder": r"D:/case/refs",                 # *.CATPart (connection library)
-              "out_json": r"D:/case/_connections.json",
+    PARAMS = {"folder": r"<case>/refs",                 # *.CATPart (connection library)
+              "out_json": r"<case>/_connections.json",
               "spot_max_dim": 15.0,                      # equiaxed body <= this = spot
               "min_face_area": 0.0}
     exec(open(r"<skill>/scripts/spot_extract.py", encoding="utf-8").read(), globals())

@@ -133,10 +133,10 @@ python ansa_doctor.py
 {
   "mcpServers": {
     "ansa": {
-      "command": "C:\\path\\to\\python.exe",
-      "args": ["D:\\path\\to\\ansa_mcp_server.py"],
+      "command": "<python 可执行文件>",
+      "args": ["<repo>/ansa_mcp_server.py"],
       "env": {
-        "ANSA_HOME": "D:\\Program Files\\BETA_CAE_Systems\\ansa_v23.0.0"
+        "ANSA_HOME": "<ANSA 安装目录>"
       }
     }
   }
@@ -147,7 +147,7 @@ python ansa_doctor.py
 
 | 变量 | 默认值 | 说明 |
 |---|---|---|
-| `ANSA_HOME` | 未设置时自动发现（注册表 `BETA_CAE_Systems` → `PATH` → 各盘 `BETA_CAE_Systems\ansa*`），最后兜底 `C:\Program Files\BETA_CAE_Systems\ansa_v23.0.0` | ANSA 安装目录（必须含 `ansa64.bat`）。设了就用，但**只认真的有 `ansa64.bat` 的值**——指错的旧值不会挡住自动发现 |
+| `ANSA_HOME` | 未设置时自动发现（注册表 `BETA_CAE_Systems` → `PATH` → 各盘 `BETA_CAE_Systems\ansa*`），最后兜底 `<盘>:\Program Files\BETA_CAE_Systems\ansa_v23.0.0`（由 `%ProgramFiles%` 推导） | ANSA 安装目录（必须含 `ansa64.bat`）。设了就用，但**只认真的有 `ansa64.bat` 的值**——指错的旧值不会挡住自动发现 |
 | `ANSA_MCP_TIMEOUT` | `600` | 单次脚本执行的默认超时（秒） |
 | `ANSA_MCP_RESULT_LIMIT` | `120000` | 返回结果的最大字符数 |
 | `ANSA_MCP_WORKSPACE` | 未设置 | 设置后所有写出路径必须落在该目录内 |
@@ -290,14 +290,14 @@ evidence: transport=ok · script=returned · model=GRID +1 · engineering=unveri
 exec(open(r"<skill>/scripts/bolt_connection.py", encoding="utf-8").read(), globals())
 
 # 阶段 1：从螺栓 CATPart 提轴线（会替换模型）
-run({"stage": "extract", "bolts": [r"D:/bolts"], "work_dir": r"D:/work"})
+run({"stage": "extract", "bolts": [r"<bolts>"], "work_dir": r"<workdir>"})
 
 # 阶段 2：当前模型须已是结构网格
 RESULT = run({
-    "stage": "build", "work_dir": r"D:/work",
+    "stage": "build", "work_dir": r"<workdir>",
     "single_side": ["A007S010401", "A007S010026"],
     "grab_grow": 5.0, "on_axis_tol": 3.0,
-    "export_nas": r"D:/out/model.nas", "save_ansa": r"D:/out/model.ansa",
+    "export_nas": r"<out>/model.nas", "save_ansa": r"<out>/model.ansa",
 })
 ```
 
@@ -327,14 +327,14 @@ RESULT = run({
 exec(open(r"<skill>/scripts/bushing_connection.py", encoding="utf-8").read(), globals())
 
 # 阶段 1：从橡胶 CATPart/STEP 提轴线（会替换模型），同轴件自动合并成一只衬套
-run({"stage": "extract", "rubber": [r"D:/parts/06_nonmetal"], "work_dir": r"D:/work"})
+run({"stage": "extract", "rubber": [r"<parts>/06_nonmetal"], "work_dir": r"<workdir>"})
 
 # 阶段 2：当前模型须已是结构网格
 RESULT = run({
-    "stage": "build", "geo": r"D:/work/bushing_geo.json", "work_dir": r"D:/work",
+    "stage": "build", "geo": r"<workdir>/bushing_geo.json", "work_dir": r"<workdir>",
     "mode": "point",            # 或 "spanning"
     "k_rad": 1000.0,            # 径向刚度占位值，N/mm
-    "export_nas": r"D:/out/model_with_bushings.nas",
+    "export_nas": r"<out>/model_with_bushings.nas",
 })
 ```
 
@@ -371,15 +371,15 @@ RESULT = run({
 ```python
 # 单件：判定 → 修复 → Skin 抽中面 → property 命名 → 划网格 → 绑材料 → 导出并回读
 PARAMS = {
-    "catpart": r"D:/proj/B####_A##########.CATPart",
+    "catpart": r"<project>/B####_A##########.CATPart",
     "engine": "mesh",                       # "mesh" | "batchmesh"
-    "mpar": r"D:/proj/5MM.ansa_mpar",
-    "qual": r"D:/proj/5MM.ansa_qual",
-    "out_dir": r"D:/out",                   # _failed/ 落在哪里
+    "mpar": r"<project>/5MM.ansa_mpar",
+    "qual": r"<project>/5MM.ansa_qual",
+    "out_dir": r"<out>",                   # _failed/ 落在哪里
     "min_edge_mm": 2.5, "max_edge_mm": 7.5, # 导出门禁，0 = 不查
-    "material_map": r"D:/proj/materials.json",
-    "save": r"D:/out/A##########.ansa",
-    "nas": r"D:/out/A##########.nas",
+    "material_map": r"<project>/materials.json",
+    "save": r"<out>/A##########.ansa",
+    "nas": r"<out>/A##########.nas",
 }
 exec(open(r"<skill>/scripts/process_part.py", encoding="utf-8").read(), globals())
 RESULT
@@ -415,14 +415,14 @@ RESULT
 ```python
 # 批量：一个目录几百件，断点续跑
 PARAMS = {
-    "folder": r"D:/proj/parts",
-    "out_dir": r"D:/out",
+    "folder": r"<project>/parts",
+    "out_dir": r"<out>",
     "engine": "mesh",
-    "mpar": r"D:/proj/5MM.ansa_mpar",
-    "qual": r"D:/proj/5MM.ansa_qual",
+    "mpar": r"<project>/5MM.ansa_mpar",
+    "qual": r"<project>/5MM.ansa_qual",
     "nas": True,
     "min_edge_mm": 2.5, "max_edge_mm": 7.5,
-    "material_map": r"D:/proj/materials.json",
+    "material_map": r"<project>/materials.json",
     "limit": 25,          # 本次最多处理 25 件，0 = 不限
     "resume": True,       # 按 _progress.jsonl 续跑
 }

@@ -331,26 +331,26 @@ def _fixture(root: Path) -> tuple[Path, Path]:
     done_shells = shells_to(1_700_000, 382)
     for i, n in enumerate(done_shells):
         recs.append({"part": f"B{i:04d}_SKIN", "status": "done", "n_SHELL": n,
-                     "ansa": f"C:/out/B{i:04d}_SKIN.ansa",
-                     "nas": f"C:/out/B{i:04d}_SKIN.nas"})
+                     "ansa": str(out / f"B{i:04d}_SKIN.ansa"),
+                     "nas": str(out / f"B{i:04d}_SKIN.nas")})
     for i in range(129):
         recs.append({"part": f"B{i:04d}_STD", "status": "hardware",
-                     "ansa": f"C:/out/B{i:04d}_STD.ansa", "nas": ""})
+                     "ansa": str(out / f"B{i:04d}_STD.ansa"), "nas": ""})
     for i in range(29):
         recs.append({"part": f"B{i:04d}_HARD", "status": "skin_failed",
-                     "ansa": f"C:/out/B{i:04d}_HARD.ansa", "nas": ""})
+                     "ansa": str(out / f"B{i:04d}_HARD.ansa"), "nas": ""})
     _write_ends(out / "_progress.jsonl", recs)
 
     cast_shells = shells_to(42_602, 20)
     cast = []
     for i, n in enumerate(cast_shells):
         cast.append({"part": f"B{i:04d}_HARD", "status": "rescued", "shells": n,
-                     "ansa": f"C:/out/B{i:04d}_HARD.ansa",
-                     "nas": f"C:/out/B{i:04d}_HARD_cast.nas"})
+                     "ansa": str(out / f"B{i:04d}_HARD.ansa"),
+                     "nas": str(out / f"B{i:04d}_HARD_cast.nas")})
     for i in range(20, 24):
         # A failed rescue still leaves the part's .ansa on disk.
         cast.append({"part": f"B{i:04d}_HARD", "status": "casting_failed",
-                     "ansa": f"C:/out/B{i:04d}_HARD.ansa"})
+                     "ansa": str(out / f"B{i:04d}_HARD.ansa")})
     casting.mkdir(parents=True, exist_ok=True)
     with (casting / "_casting_progress.jsonl").open("w", encoding="utf-8") as fh:
         for rec in cast:

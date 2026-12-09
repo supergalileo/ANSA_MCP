@@ -16,21 +16,12 @@ from pathlib import Path
 
 MCP_JSON = Path.home() / ".workbuddy" / "mcp.json"
 
-# 常见安装根目录，按需增补
-ROOTS = [
-    Path(r"C:\Program Files\BETA_CAE_Systems"),
-    Path(r"C:\Program Files (x86)\BETA_CAE_Systems"),
-    Path(r"D:\BETA_CAE_Systems"),
-    Path(r"D:\Program Files\BETA_CAE_Systems"),
-    Path(r"D:\Program Files (x86)\BETA_CAE_Systems"),
-    Path(r"E:\BETA_CAE_Systems"),
-    Path(r"E:\Program Files\BETA_CAE_Systems"),
-    Path(r"E:\Program Files (x86)\BETA_CAE_Systems"),
-    Path(r"F:\ANSA"),
-    Path(r"F:\BETA_CAE_Systems"),
-    Path(r"F:\Program Files\BETA_CAE_Systems"),
-    Path(r"F:\Program Files (x86)\BETA_CAE_Systems"),
-]
+# 常见安装根目录：不写具体盘符，按现有盘符生成（`ANSA` 这类自定义根也在模板里）
+ROOT_TEMPLATES = (r"BETA_CAE_Systems", r"ANSA",
+                  r"Program Files\BETA_CAE_Systems",
+                  r"Program Files (x86)\BETA_CAE_Systems")
+ROOTS = [Path(d + ":\\" + t) for d in "CDEFGHIJKLMNOPQRSTUVWXYZ"
+         for t in ROOT_TEMPLATES]
 
 
 def find_installs() -> list[tuple[str, Path]]:

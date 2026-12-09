@@ -30,7 +30,7 @@
 
 | 检查项 | 怎么查 | 期望 |
 |---|---|---|
-| ANSA 安装路径 | 资源管理器里找到 `ansa64.bat` 所在目录 | 形如 `C:\Program Files\BETA_CAE_Systems\ansa_v24.1.2` |
+| ANSA 安装路径 | 资源管理器里找到 `ansa64.bat` 所在目录 | 形如 `<盘>:\Program Files\BETA_CAE_Systems\ansa_vXX.X.X` |
 | Python | `python --version` | 3.10+（3.13 实测可用） |
 | MCP 客户端 | WorkBuddy / Claude Code / Cursor 任一 | 支持 stdio 型 MCP 服务 |
 
@@ -45,7 +45,7 @@
 ```bash
 python ansa_doctor.py              # 人类可读报告 + 可粘贴配置
 python ansa_doctor.py --json       # 机器可读
-python ansa_doctor.py --local-only --root D:\Programs   # 只扫指定目录
+python ansa_doctor.py --local-only --root <目录>   # 只扫指定目录
 ```
 
 它按 `ANSA_HOME` → 注册表 `BETA_CAE_Systems` → `PATH` → 各盘 `BETA_CAE_Systems\ansa*`
@@ -124,7 +124,7 @@ uvx --from git+https://github.com/supergalileo/ANSA_MCP ansa-mcp-doctor
 所以 `ansa_api_search` 会没有数据。用环境变量指回 clone 里的那份，或重建：
 
 ```bash
-set ANSA_API_INDEX=D:\path\to\ANSA_MCP\tools\ansa_api_index.json
+set ANSA_API_INDEX=<repo>\tools\ansa_api_index.json
 python tools\build_api_index.py
 ```
 
@@ -217,13 +217,13 @@ python tools\sync_skills.py --install-hook   :: 装 pre-push 钩子，推送前�
 
 ```python
 PARAMS = {
-    "catpart": r"D:/proj/part.CATPart",
+    "catpart": r"<project>/part.CATPart",
     "engine": "mesh",
-    "mpar": r"D:/proj/5MM.ansa_mpar",
-    "qual": r"D:/proj/5MM.ansa_qual",
+    "mpar": r"<project>/5MM.ansa_mpar",
+    "qual": r"<project>/5MM.ansa_qual",
     "max_thickness": 6.0,
-    "save": r"D:/out/part.ansa",
-    "nas":  r"D:/out/part.nas",
+    "save": r"<out>/part.ansa",
+    "nas":  r"<out>/part.nas",
 }
 import os
 exec(open(os.path.expandvars(r"%USERPROFILE%/.workbuddy/skills/ansa-midsurface-mesh/scripts/process_part.py"), encoding="utf-8").read(), globals())
@@ -263,9 +263,9 @@ python scripts/make_summary.py --out <out> --target 5.0 --geom <out>/_volume_geo
 ```python
 PARAMS.update({
     "stage": "all",
-    "bolts": [r"D:/bolts"],                # 螺栓 CATPart 目录（或文件清单）
-    "structure": r"D:/out/structure.nas",  # 结构网格模型，stage="all" 必需
-    "work_dir": r"D:/out/bolt",
+    "bolts": [r"<bolts>"],                # 螺栓 CATPart 目录（或文件清单）
+    "structure": r"<out>/structure.nas",  # 结构网格模型，stage="all" 必需
+    "work_dir": r"<out>/bolt",
 })
 exec(open(r".../ansa-bolt-connection/scripts/bolt_connection.py", encoding="utf-8").read(), globals())
 ```
@@ -306,12 +306,12 @@ run(PARAMS)
 exec(open(r".../ansa-bushing-connection/scripts/bushing_connection.py", encoding="utf-8").read(), globals())
 RESULT = run({
     "stage": "all",
-    "rubber": [r"D:/parts/06_nonmetal"],   # 橡胶件目录（或文件清单）
-    "structure": r"D:/out/structure.nas",  # 结构网格模型，stage="all" 必需
+    "rubber": [r"<parts>/06_nonmetal"],   # 橡胶件目录（或文件清单）
+    "structure": r"<out>/structure.nas",  # 结构网格模型，stage="all" 必需
     "mode": "point",                       # "point"（默认，零长度）| "spanning"（真实长度）
     "k_rad": 1000.0,                       # 径向刚度占位值 N/mm，按橡胶硬度改
-    "work_dir": r"D:/out/bush",
-    "export_nas": r"D:/out/class5_bush.nas",
+    "work_dir": r"<out>/bush",
+    "export_nas": r"<out>/class5_bush.nas",
 })
 ```
 
@@ -324,28 +324,28 @@ RESULT = run({
 
 ```bash
 python .../ansa-spot-weld/scripts/spot_audit.py --conn _connections.json \
-    --nas-dir D:/out/mesh --radius 6 --out _spot_audit.json
+    --nas-dir <out>/mesh --radius 6 --out _spot_audit.json
 ```
 
 ```python
 # 1) 扫连接库（ANSA 内）
-PARAMS = {"folder": r"D:/refs", "pattern": r"R\d+_.*_WELD\.CATPart",
-          "out_json": r"D:/out/_connections.json"}
+PARAMS = {"folder": r"<refs>", "pattern": r"R\d+_.*_WELD\.CATPart",
+          "out_json": r"<out>/_connections.json"}
 exec(open(r".../ansa-spot-weld/scripts/spot_extract.py", encoding="utf-8").read(), globals())
 
 # 2) 建模（ANSA 内）：层数由 ANSA 投影实测，不是球半径
 PARAMS = {
-    "nas_dir": r"D:/out/mesh", "spots_json": r"D:/out/_spot_audit.json",
-    "probe_xml": r"D:/out/_conns.xml",
+    "nas_dir": r"<out>/mesh", "spots_json": r"<out>/_spot_audit.json",
+    "probe_xml": r"<out>/_conns.xml",
     "rep": "RBE3-HEXA-RBE3", "fallback_rep": "RBE2",
     "distance": 5.0, "retry_distance": 8.0, "n_max": 5,
-    "export_nas": r"D:/out/spot_ACM.nas", "out_json": r"D:/out/_build.json",
+    "export_nas": r"<out>/spot_ACM.nas", "out_json": r"<out>/_build.json",
 }
 exec(open(r".../ansa-spot-weld/scripts/spot_build.py", encoding="utf-8").read(), globals())
 ```
 
 ```bash
-python .../ansa-spot-weld/scripts/spot_verify.py D:/out/spot_ACM.nas
+python .../ansa-spot-weld/scripts/spot_verify.py <out>/spot_ACM.nas
 ```
 
 每颗焊点按实测层数挂 2/3/4 块板，出「每个板间隙一块 CHEXA + 每块板一片 RBE3」；

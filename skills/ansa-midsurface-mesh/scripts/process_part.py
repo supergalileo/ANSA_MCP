@@ -1,17 +1,17 @@
 """One part, start to finish: classify -> repair -> Skin -> name -> mesh -> save.
 
     PARAMS = {
-        "catpart":  r"D:/proj/B####_A##########.CATPart",
+        "catpart":  r"<project>/B####_A##########.CATPart",
         "engine":   "mesh",              # "mesh" | "batchmesh" | "none"
-        "mpar":     r"D:/proj/5MM.ansa_mpar",
-        "qual":     r"D:/proj/5MM.ansa_qual",
+        "mpar":     r"<project>/5MM.ansa_mpar",
+        "qual":     r"<project>/5MM.ansa_qual",
         "repair":   "auto",              # "auto" | "always" | "never"
         "max_thickness": 6.0,
         "max_sheet_thickness": 4.0,      # a wall thicker than this is not sheet
         "hardware_area": 4000.0,         # below this, a shellable-looking part is a bolt
         "name_rules": True,              # read the CATIA Nomenclature before measuring
         "standard_code_pattern": r"S\\d{6}$",   # part-number block that means "standard part"
-        "save":     r"D:/out/A##########.ansa",
+        "save":     r"<out>/A##########.ansa",
     }
     exec(open(r"<skill>/scripts/process_part.py", encoding="utf-8").read(), globals())
     RESULT

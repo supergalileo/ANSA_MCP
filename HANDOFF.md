@@ -10,7 +10,7 @@
 | 最新提交 | `git log -1` 为准；推送后 CI 四个 job 应为绿（红叉只出现在 12-05 中午 mcp 2.x 兼容那几次尝试） |
 | 技能 | 六个：中面网格 / 螺栓 / 焊缝 / **焊点 ACM** / **胶粘 adhesive** / 衬套 |
 | 今天做完（12-07） | 修完 6.0 的四项：拆分多实例丢几何、`seam_final` 不导出 deck、遮蔽无自检（新增 `tools/check_shadowing.py` + CI）、`parallel_batch --reset`。拆分修复经 ANSA 24.1.2 实测（双位置文件 2 PSHELL / 12 面 / bbox 160 mm）。**第二轮全量审查又修六处**：`ANSA_HOME` 自动发现（连同 doctor 扫盘 + 认配置）、导出/保存回读字节数、`ansa_shutdown` 从未优雅退出（`session` 未注入）、`ansa_open` 对 CAD/`.ansa` 的 `merge` 假承诺（实为整库替换，现需 `confirm`）、空模型 `verify` 报 `pass`、ANSA 崩溃只说「连不上」。**第三轮（12-08）**：`attach` 连错端口会掐掉在用的会话、自动启动无提示、`get_entity_values` 查不到就抛 traceback（改完还返回过空结果）、`mesh` 空操作报 ok、docstring 的 `NODE` 应为 `GRID` |
-| 上一次实测工作区 | `D:/workbuddySpace/hm/BIW_run_20261205/`（BIW 553）、`D:/workbuddySpace/hm/class5_run_20261206/`（副车架，含 README）—— 本机已清，需要时重新生成 |
+| 上一次实测工作区 | `<workdir>/hm/BIW_run_20261205/`（BIW 553）、`<workdir>/hm/class5_run_20261206/`（副车架，含 README）—— 本机已清，需要时重新生成 |
 | 12-09 补 | 体积门（`volume_geom.py` / `volume_check.py` / `make_summary.py --geom`）、`--target` 目标尺寸参数、连接侧四处修复；本机 `~/.workbuddy/skills/` 的三个 skill 已整体换成仓库 HEAD，**别再用绝对路径 exec 旧副本**（见 §7） |
 | 下一步 | 6.1 的**包边**（`Hemming_Type`，接口与缝焊同源但未验证）；class5 若要用仓库版 `split_step` 重跑，注意它把 N 个实例放进**同一个 STEP**（补 SRR），和 12-08 临时方案「每实例一个 .stp」输入格式不同 |
 
@@ -35,6 +35,7 @@ python tests/test_doctor.py                        # 16 checks
 python tests/test_launch_home.py                   # 9 checks（ANSA_HOME 解析）
 python tests/test_fmt.py                           # 13 checks（结果格式化契约）
 python tests/test_sync_skills.py                   # 15 checks（技能安装副本同步）
+python tests/test_no_abs_paths.py                  # 4 checks（文档里不许有盘符路径）
 python tools/sync_skills.py --check                # 安装副本与仓库是否一致（应为 0）
 python tests/test_shadowing_check.py               # 13 checks
 python tests/test_mcp.py                           # stdio 契约，22 工具
@@ -92,6 +93,7 @@ tools/                 build_api_index.py（API 索引）、switch_ansa.py（切
 8. **技能脚本的兄弟模块**通过 `sibling(name, params)` 按绝对路径加载；`scripts_dir()` 的优先级是「显式参数 → 环境变量 → `__file__` → 从 cwd 向上找仓库 → `~/.workbuddy/skills`」。不要改成依赖 `sys.path`。
 9. **不要给仓库套中间层目录**（曾经套过 `MCPandSKILL/`，导致 GitHub 首页 README 消失，已回退）。分发用 `git archive`。
 10. **连接件不属于中面管线**：`split_step.py` 按族分文件夹（`02_fastener` / `03_weld_seam` / `04_weld_spot` / `05_glass` / `06_nonmetal` / `07_adhesive` / `08_bolt` / `09_bushing` / `10_unknown` / `11_solid`），**只有 `01_sheet` 进 `parallel_batch` / `process_folder`**。判定用名称优先、几何兜底，`test_split_classes.py` 锁住词序。实体网格件（铸件/锻件）只按名称进 `11_solid`——包围盒分不出深拉盒与铸件，真正的墙厚判定在 `process_part.py` 的 `not_sheet_metal`。
+11. **不写机器相关的绝对路径**：文档/示例用占位符（`<case>` / `<out>` / `<repo>` / `<盘>:\...`）或仓库相对路径；真路径由参数或环境变量传入。代码里需要候选安装目录时，用「盘符 × 模板」生成（`ansa_doctor.INSTALL_TEMPLATES`、`parallel_batch._ANSA_TEMPLATES`），不要写具体盘符的 `Program Files\...`。`tests/test_no_abs_paths.py` 扫描活文档，`CHANGELOG.md` 作为历史记录豁免。
 
 ## 5. 已知未验证（别当成已验证去汇报）
 

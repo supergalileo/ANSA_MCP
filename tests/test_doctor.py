@@ -98,7 +98,7 @@ def main():
         os.makedirs(empty, exist_ok=True)
 
         # The install is outside every scanned root - exactly the real machine,
-        # where ANSA sits on F: and discovery only knows C:/D:/E:. A coherent
+        # where ANSA sits on a non-system drive that discovery does not scan.
         # ANSA_HOME in mcp.json must be enough on its own; before this, the
         # doctor printed "no_ansa" and exited 2 while the config was perfect.
         elsewhere = tempfile.mkdtemp(prefix="ansa_far_")

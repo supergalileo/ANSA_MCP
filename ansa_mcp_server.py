@@ -82,8 +82,12 @@ LOG_DIR = SERVER_DIR / "logs"
 # Only a fallback: the MCP client config is expected to set ANSA_HOME, because
 # the install root differs per site (drive letter, release, network share).
 # A stale value must not win over a working install: an hour of "ansa64.bat not
-# found" is what a hard-coded default costs when the site upgrades.
-DEFAULT_ANSA_HOME = Path(r"C:\Program Files\BETA_CAE_Systems\ansa_v23.0.0")
+# found" is what a hard-coded default costs when the site upgrades. The folder
+# is derived from the environment, so no drive letter is written here.
+_PF = (os.environ.get("ProgramFiles")
+       or os.environ.get("ProgramW6432")
+       or (os.environ.get("SystemDrive", "") + "/Program Files"))
+DEFAULT_ANSA_HOME = Path(_PF) / "BETA_CAE_Systems" / "ansa_v23.0.0"
 BAT_NAMES = ("ansa64.bat", "ansa.bat")
 
 

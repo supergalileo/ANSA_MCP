@@ -1,11 +1,11 @@
 """Second pass: give the parts `Skin` refuses a middle surface with Casting.
 
     PARAMS = {
-        "folder":  r"D:/proj/hard_parts",
-        "out_dir": r"D:/out_casting",
+        "folder":  r"<project>/hard_parts",
+        "out_dir": r"<out>/casting",
         "engine":  "mesh",        # "mesh" | "batchmesh"  - only these two mesh here
-        "mpar":    r"D:/proj/5MM.ansa_mpar",
-        "qual":    r"D:/proj/5MM.ansa_qual",
+        "mpar":    r"<project>/5MM.ansa_mpar",
+        "qual":    r"<project>/5MM.ansa_qual",
         "thickness_tolerance": 2.0,      # 1.0 silently drops walls that differ by more
         "max_thickness": 6.0,
         "limit":   0,             # parts this invocation, 0 = all

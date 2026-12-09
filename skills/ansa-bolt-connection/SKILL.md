@@ -63,7 +63,7 @@ Two stages, because `base.Open()` on a CATPart **replaces** the model.
 
 ```python
 exec(open(r"<skill>/scripts/bolt_connection.py", encoding="utf-8").read(), globals())
-RESULT = run({"stage": "extract", "bolts": [r"D:/bolts", ...], "work_dir": r"D:/work"})
+RESULT = run({"stage": "extract", "bolts": [r"<bolts>", ...], "work_dir": r"<workdir>"})
 ```
 
 Walks every CATPart, takes `base.CreateCurvesAtTubesCenterLine` → the longest
@@ -75,12 +75,12 @@ curve is the shank axis, its `diameter` is the bolt diameter. Writes
 ```python
 RESULT = run({
     "stage": "build",
-    "work_dir": r"D:/work",
+    "work_dir": r"<workdir>",
     "single_side": ["A007S010401", "A007S010026"],
     "grab_grow": 5.0,
     "on_axis_tol": 3.0,
-    "export_nas": r"D:/out/model_with_bolts.nas",
-    "save_ansa":  r"D:/out/model_with_bolts.ansa",
+    "export_nas": r"<out>/model_with_bolts.nas",
+    "save_ansa":  r"<out>/model_with_bolts.ansa",
 })
 ```
 

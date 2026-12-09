@@ -4,15 +4,15 @@ Both engines honour the mesh-parameter file and the quality-criteria file; they
 differ in *how* the mesh is produced, and the difference is measurable.
 
     PARAMS = {
-        "source":        r"D:/proj/part.ansa",      # or "catpart"
-        "catpart":       r"D:/proj/part.CATPart",
+        "source":        r"<project>/part.ansa",      # or "catpart"
+        "catpart":       r"<project>/part.CATPart",
         "engine":        "mesh",                    # "mesh" | "batchmesh"
         "target_suffix": "_MIDSURF",                # only mesh these parts
-        "mpar":          r"D:/proj/5MM.ansa_mpar",
-        "qual":          r"D:/proj/5MM.ansa_qual",
+        "mpar":          r"<project>/5MM.ansa_mpar",
+        "qual":          r"<project>/5MM.ansa_qual",
         "change_option": "macro perimeters",        # mesh engine only
         "drop_mesh":     True,
-        "save":          r"D:/proj/part_mesh.ansa",
+        "save":          r"<project>/part_mesh.ansa",
     }
     exec(open(r"<skill>/scripts/mesh_engine.py", encoding="utf-8").read(), globals())
     RESULT

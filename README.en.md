@@ -70,9 +70,9 @@ python ansa_doctor.py
 {
   "mcpServers": {
     "ansa": {
-      "command": "C:\\path\\to\\python.exe",
-      "args": ["D:\\path\\to\\ANSA_MCP\\ansa_mcp_server.py"],
-      "env": { "ANSA_HOME": "D:\\Program Files\\BETA_CAE_Systems\\ansa_v24.1.2" }
+      "command": "<path to python.exe>",
+      "args": ["<repo>/ansa_mcp_server.py"],
+      "env": { "ANSA_HOME": "<ANSA install folder>" }
     }
   }
 }

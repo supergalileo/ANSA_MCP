@@ -1,8 +1,8 @@
 """Build spot welds as ACM (hexa + RBE3) from a spot list and the plate decks.
 
     PARAMS = {
-        "nas_dir":    r"D:/case/mesh",                # one .nas per meshed plate
-        "spots_json": r"D:/case/_spot_audit.json",    # from spot_audit.py
+        "nas_dir":    r"<case>/mesh",                # one .nas per meshed plate
+        "spots_json": r"<case>/_spot_audit.json",    # from spot_audit.py
         "parts":      ["A0072600687", "A0072600700"], # optional subset
         "rep":        "RBE3-HEXA-RBE3",               # or "SOLID-NUGGET", "RBE2"
         "diameters":  {"default": 6.0},               # nugget diameter on the card
@@ -15,8 +15,8 @@
         "group_parts": True,                          # one PSOLID + one part per layer count
         "group_prefix": "SPOT_WELD",
         "weld_material": {"name": "steel", "E": 210000.0, "NU": 0.3, "RHO": 7.85e-9},
-        "export_nas": r"D:/case/spot_welded.nas",
-        "out_json":   r"D:/case/_spot_build.json",
+        "export_nas": r"<case>/spot_welded.nas",
+        "out_json":   r"<case>/_spot_build.json",
     }
     exec(open(r"<skill>/scripts/spot_build.py", encoding="utf-8").read(), globals())
     RESULT

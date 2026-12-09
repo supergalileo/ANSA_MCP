@@ -1,7 +1,7 @@
 """Drive a CAD folder (CATPart / STEP / IGES) through ANSA batch mode with N workers.
 
-    python scripts/parallel_batch.py --src D:/proj/parts --out D:/proj/out \
-        --mpar D:/proj/5MM.ansa_mpar --qual D:/proj/5MM.ansa_qual --workers 4
+    python scripts/parallel_batch.py --src <project>/parts --out <project>/out \
+        --mpar <project>/5MM.ansa_mpar --qual <project>/5MM.ansa_qual --workers 4
 
 Runs outside the `ansa` MCP server on purpose. The server owns the ANSA child
 process, so when ANSA's kernel dies on a piece of geometry the server dies with
@@ -61,21 +61,13 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 # `ansa64.bat` moves between machines and drives, so the default is resolved at
 # import time instead of hardcoded: an explicit ANSA_BAT wins, then ANSA_HOME,
 # then the usual BETA install roots (v24 first - the version the skill is
-# verified on), newest-to-oldest inside each root.
-_ANSA_ROOTS = [
-    r"C:\Program Files\BETA_CAE_Systems",
-    r"C:\Program Files (x86)\BETA_CAE_Systems",
-    r"D:\BETA_CAE_Systems",
-    r"D:\Program Files\BETA_CAE_Systems",
-    r"D:\Program Files (x86)\BETA_CAE_Systems",
-    r"E:\BETA_CAE_Systems",
-    r"E:\Program Files\BETA_CAE_Systems",
-    r"E:\Program Files (x86)\BETA_CAE_Systems",
-    r"F:\ANSA",
-    r"F:\BETA_CAE_Systems",
-    r"F:\Program Files\BETA_CAE_Systems",
-    r"F:\Program Files (x86)\BETA_CAE_Systems",
-]
+# verified on), newest-to-oldest inside each root. No drive letter is written
+# here: the roots are generated for every drive that exists.
+_ANSA_TEMPLATES = (r"BETA_CAE_Systems", r"ANSA",
+                   r"Program Files\BETA_CAE_Systems",
+                   r"Program Files (x86)\BETA_CAE_Systems")
+_ANSA_ROOTS = [d + ":\\" + t for d in "CDEFGHIJKLMNOPQRSTUVWXYZ"
+               for t in _ANSA_TEMPLATES]
 
 
 def find_ansa_bat():

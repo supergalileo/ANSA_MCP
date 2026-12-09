@@ -1,7 +1,7 @@
 """Offline tests for how the server picks ANSA_HOME - no ANSA, no licence.
 
 The bug this locks down: with `ANSA_HOME` unset the server fell back to a
-hard-coded `C:\\Program Files\\BETA_CAE_Systems\\ansa_v23.0.0`. On a machine
+hard-coded `...\BETA_CAE_Systems\ansa_v23.0.0` (release 23). On a machine
 that had upgraded to 24.1.2 / 25.0.0 every `ansa_launch` failed with
 "ansa64.bat not found", even though two usable installs were sitting on the
 disk. A stale *environment variable* had the same effect: it won without ever

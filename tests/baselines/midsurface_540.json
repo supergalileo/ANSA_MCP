@@ -12,7 +12,7 @@
   ],
   "measured": {
     "ansa": "24.1.2",
-    "ansa_home": "F:\\Program Files (x86)\\BETA_CAE_Systems\\ansa_v24.1.2",
+    "ansa_home": "<盘>:\\Program Files (x86)\\BETA_CAE_Systems\\ansa_v24.1.2",
     "deck": "nastran",
     "target_mm": 5.0,
     "workers": 6,

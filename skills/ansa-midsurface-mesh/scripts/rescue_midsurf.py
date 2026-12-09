@@ -1,8 +1,8 @@
 """Rescue the parts `Skin` refuses by falling back to `MidSurfAuto`.
 
     PARAMS = {
-        "folder":  r"D:/proj/hard_parts",
-        "out_dir": r"D:/out_rescue",
+        "folder":  r"<project>/hard_parts",
+        "out_dir": r"<out>/rescue",
         "length":  5.0,          # target element length, mm
         "thick":   1.0,          # detection hint only - the measurement overrides it
         "tolerance": 0.15,       # p2-p98 spread over median that still counts as one gauge

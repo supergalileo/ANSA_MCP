@@ -1,11 +1,11 @@
 """Batch-process a folder of CAD files and summarise what could not be shelled.
 
     PARAMS = {
-        "folder":   r"D:/proj/parts",
-        "out_dir":  r"D:/out",
+        "folder":   r"<project>/parts",
+        "out_dir":  r"<out>",
         "engine":   "mesh",                  # "mesh" | "batchmesh" | "none"
-        "mpar":     r"D:/proj/5MM.ansa_mpar",
-        "qual":     r"D:/proj/5MM.ansa_qual",
+        "mpar":     r"<project>/5MM.ansa_mpar",
+        "qual":     r"<project>/5MM.ansa_qual",
         "nas":      True,
         "repair":   "auto",
         "sheet_metal_fraction": 0.5,

@@ -36,17 +36,18 @@ REGISTRY_ROOTS = [
     (r"SOFTWARE\WOW6432Node\BETA_CAE_Systems", "HKLM"),
     (r"SOFTWARE\BETA_CAE_Systems", "HKCU"),
 ]
-INSTALL_ROOTS = [
-    r"C:\Program Files\BETA_CAE_Systems",
-    r"C:\Program Files (x86)\BETA_CAE_Systems",
-    r"D:\Program Files\BETA_CAE_Systems",
-    r"D:\Program Files (x86)\BETA_CAE_Systems",
-    r"E:\Program Files\BETA_CAE_Systems",
-]
+# Install locations differ per machine and per drive, so no drive letter is
+# written here: the list is generated for every drive that exists. `_root_candidates`
+# globs `ansa*` under each of these.
+INSTALL_TEMPLATES = (r"BETA_CAE_Systems",
+                     r"Program Files\BETA_CAE_Systems",
+                     r"Program Files (x86)\BETA_CAE_Systems")
+INSTALL_ROOTS = [d + ":\\" + t for d in "CDEFGHIJKLMNOPQRSTUVWXYZ"
+                 for t in INSTALL_TEMPLATES]
 
-# ANSA is routinely installed off the system drive (F:\BETA_CAE_Systems here).
-# A fixed root list cannot cover that, and asking the user to set ANSA_HOME for
-# the doctor that is supposed to discover ANSA_HOME defeats the tool.
+# ANSA is routinely installed off the system drive. A fixed root list cannot
+# cover that, and asking the user to set ANSA_HOME for the doctor that is
+# supposed to discover ANSA_HOME defeats the tool.
 DRIVE_PATTERNS = [
     r"BETA_CAE_Systems\ansa*",
     r"Program Files\BETA_CAE_Systems\ansa*",
@@ -338,7 +339,7 @@ def diagnose(config_path="", roots=None, key="ansa", include_system=True):
         "python": python,
         "api_index": check_index(script),
         "snippet": config_snippet(python["executable"], script,
-                                  chosen["home"] if chosen else r"D:\path\to\ansa_vXX.X.X"),
+                                  chosen["home"] if chosen else r"<ANSA_HOME 目录>"),
     }
     if not any(item["usable"] for item in installations):
         result["status"] = "no_ansa"

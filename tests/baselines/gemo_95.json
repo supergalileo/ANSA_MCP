@@ -1,13 +1,13 @@
 {
   "name": "gemo_95",
-  "description": "95 个真实 CATPart（E:/Project/DSH/ANSA_MCP/gemo）的中间面批处理实测基准。与 midsurface_540.json 不同，这一份是本机真跑出来的，不是抄文档。",
+  "description": "95 个真实 CATPart（本机 gemo/ 目录）的中间面批处理实测基准。与 midsurface_540.json 不同，这一份是本机真跑出来的，不是抄文档。",
   "reproduced_locally": true,
   "measured": {
     "date": "2026-11-28",
     "machine": "Windows 10 19045, 16 cores",
-    "ansa": "F:\\Program Files (x86)\\BETA_CAE_Systems\\ansa_v24.1.2 (ANSA_BAT 环境变量指向该版本)",
+    "ansa": "24.1.2 (ANSA_BAT 环境变量指向该版本)",
     "python": "py -3.12 (Python 3.12.9)",
-    "source": "E:/Project/DSH/ANSA_MCP/gemo — 根目录 95 个 CATPart；gemo/weld 下另有 24 个 _WELD.CATPart，不在本跑内",
+    "source": "gemo/ — 根目录 95 个 CATPart；gemo/weld 下另有 24 个 _WELD.CATPart，不在本跑内",
     "command": "py -3.12 skills/ansa-midsurface-mesh/scripts/parallel_batch.py --src gemo --out out/gemo_run2 --workers 2",
     "casting_command": "py -3.12 skills/ansa-midsurface-mesh/scripts/casting_batch.py --src gemo --out out/gemo_cast4 --only out/gemo_run2/_skin_failed.json",
     "note": "out/gemo_run1 是同一批数据的首次运行（修复相对路径 bug 之前），分类结果与本次逐件一致（95/95 状态相同）。two runs of shell elements: 7859 (run1+cast1) / 7795 (run2+cast3) / 7795 (run2+cast4)，单元数有 ±0.8% 的跑间波动，故容差取 2%。out/gemo_cast4 是 casting_batch.py 修完相对路径后、用相对 --src/--out 跑出来的，rc=0。"

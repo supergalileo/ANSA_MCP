@@ -223,8 +223,8 @@ you happened to run the driver. The driver calls `abspath` on `--src`, `--out`,
 absolute because a copied command must mean the same thing from any cwd:
 
 ```
-python scripts/parallel_batch.py --src E:/proj/out/00_split/01_sheet --out E:/proj/out \
-    --mpar E:/proj/5MM.ansa_mpar --qual E:/proj/5MM.ansa_qual --workers 4
+python scripts/parallel_batch.py --src <out>/00_split/01_sheet --out <out> \
+    --mpar <project>/5MM.ansa_mpar --qual <project>/5MM.ansa_qual --workers 4
 ```
 
 **The class in `_parts.csv` is a first cut, not a verdict.** The splitter has no  
@@ -278,12 +278,12 @@ only - it makes every part pile up at the origin).
 Skin, name properties, mesh, save - and returns one `RESULT`:
 
 ```python
-PARAMS = {"catpart": r"D:/proj/B####_A##########.CATPart", "engine": "mesh",
-          "mpar": r"D:/proj/5MM.ansa_mpar", "qual": r"D:/proj/5MM.ansa_qual",
+PARAMS = {"catpart": r"<project>/B####_A##########.CATPart", "engine": "mesh",
+          "mpar": r"<project>/5MM.ansa_mpar", "qual": r"<project>/5MM.ansa_qual",
           "max_thickness": 6.0, "hardware_area": 4000.0,
-          "out_dir": r"D:/out", "min_edge_mm": 2.5, "max_edge_mm": 7.5,
-          "material_map": r"D:/proj/materials.json",
-          "save": r"D:/out/A##########.ansa", "nas": r"D:/out/A##########.nas"}
+          "out_dir": r"<out>", "min_edge_mm": 2.5, "max_edge_mm": 7.5,
+          "material_map": r"<project>/materials.json",
+          "save": r"<out>/A##########.ansa", "nas": r"<out>/A##########.nas"}
 exec(open(r"<skill>/scripts/process_part.py", encoding="utf-8").read(), globals())
 RESULT
 ```
@@ -303,8 +303,8 @@ crash costs one part instead of a reconnect (`references/field-notes.md` explain
 why the connector cannot survive this):
 
 ```
-python scripts/parallel_batch.py --src E:/proj/parts --out E:/proj/out \
-    --mpar E:/proj/5MM.ansa_mpar --qual E:/proj/5MM.ansa_qual --workers 4
+python scripts/parallel_batch.py --src <project>/parts --out <out> \
+    --mpar <project>/5MM.ansa_mpar --qual <project>/5MM.ansa_qual --workers 4
 ```
 
 `--target 8` sets the element length in mm without editing the mpar: it is
@@ -567,8 +567,8 @@ does not:
 ```bash
 # 1. inside ANSA - one throwaway facet mesh per body, ~40 s for a 300-face stamping
 exec(open(r"<skill>/scripts/volume_geom.py", encoding="utf-8").read(), globals())
-RESULT = run({"src": r"D:/parts", "out_json": r"D:/out/_volume_geom.json",
-              "mpar": r"D:/proj/2P5MM.ansa_mpar"})
+RESULT = run({"src": r"<parts>", "out_json": r"<out>/_volume_geom.json",
+              "mpar": r"<project>/2P5MM.ansa_mpar"})
 
 # 2. anywhere - reads the .nas decks, no license, exit 1 on any part outside tolerance
 python scripts/volume_check.py --parts out --geom out/_volume_geom.json --out out --tol 10
@@ -623,7 +623,7 @@ the MAT1 the PSHELL already points at, then read back inside ANSA:
 PARAMS["materials"] = {"A0071800068": {"name": "DP780", "E": 210000,
                                        "NU": 0.29, "RHO": 7.85e-9}}
 # or the same map in a file:
-PARAMS["material_map"] = r"D:/proj/materials.json"
+PARAMS["material_map"] = r"<project>/materials.json"
 ```
 
 A part with no entry is **not exported** (`require_materials` makes that an

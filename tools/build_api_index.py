@@ -5,7 +5,7 @@ ANSA 安装目录下的 `docs/extending/python_api/html/_sources/reference/api_r
 
 用法：
     python tools/build_api_index.py                        # 自动找本机 ANSA
-    python tools/build_api_index.py --ansa-home F:\\ANSA\\ansa_v23.1.1
+    python tools/build_api_index.py --ansa-home <ansa 安装目录>
     python tools/build_api_index.py --out tools/ansa_api_index.json
 
 输出 schema（与 ansa_mcp_server.ansa_api_search 期望的一致）：
@@ -20,16 +20,12 @@ import os
 import re
 from pathlib import Path
 
-DEFAULT_CANDIDATES = [
-    Path(r"C:\Program Files\BETA_CAE_Systems"),
-    Path(r"C:\Program Files (x86)\BETA_CAE_Systems"),
-    Path(r"D:\BETA_CAE_Systems"),
-    Path(r"D:\Program Files\BETA_CAE_Systems"),
-    Path(r"E:\BETA_CAE_Systems"),
-    Path(r"F:\ANSA"),
-    Path(r"F:\BETA_CAE_Systems"),
-    Path(r"F:\Program Files\BETA_CAE_Systems"),
-]
+# 不写具体盘符：按现有盘符 × 模板生成，`ANSA` 这类自定义根也在模板里
+_CANDIDATE_TEMPLATES = (r"BETA_CAE_Systems", r"ANSA",
+                        r"Program Files\BETA_CAE_Systems",
+                        r"Program Files (x86)\BETA_CAE_Systems")
+DEFAULT_CANDIDATES = [Path(d + ":\\" + t) for d in "CDEFGHIJKLMNOPQRSTUVWXYZ"
+                      for t in _CANDIDATE_TEMPLATES]
 
 FUNC_RE = re.compile(r"^\.\.\s+py:function::\s+(.+?)\s*$")
 MODULE_RE = re.compile(r"^\.\.\s+py:module::\s+(.+?)\s*$")

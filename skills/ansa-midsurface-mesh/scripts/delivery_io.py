@@ -15,11 +15,11 @@ place with `os.replace` (atomic on the same volume), and only after the caller
 has decided the artifact is good. Anything that fails goes to `<out>/_failed/`
 with a unique suffix instead of being overwritten.
 
-    stage = staging_path(r"D:/out/A001.nas")   # D:/out/A001.__stage_1712.nas
+    stage = staging_path(r"<out>/A001.nas")   # <out>/A001.__stage_1712.nas
     base.OutputNastran(filename=stage)
-    publish(stage, r"D:/out/A001.nas")
+    publish(stage, r"<out>/A001.nas")
     # on failure:
-    preserve([stage], r"D:/out", "export returned 0")
+    preserve([stage], r"<out>", "export returned 0")
 """
 
 from __future__ import annotations

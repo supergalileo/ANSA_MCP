@@ -7,6 +7,24 @@ README / USAGE 不再各自写版本号，改动到这里就同步。
 
 ## 2026-12-09
 
+### 改：全项目不写机器相关的绝对路径
+
+示例里的 `D:/case/...`、`C:\path\to\python.exe` 换到下一台机器就是错的，而且真被
+照抄过——那次运行在找一个不存在的盘。现在：
+
+| 位置 | 做法 |
+|---|---|
+| 文档 / SKILL 示例 | 一律占位符：`<case>` / `<out>` / `<project>` / `<parts>` / `<repo>` / `<盘>:\...` |
+| `mcp.json` 示例 | `"command": "<python 可执行文件>"`、`"ANSA_HOME": "<ANSA 安装目录>"` |
+| 安装目录候选列表（`ansa_doctor` / `parallel_batch` / `switch_ansa` / `build_api_index`） | 改成「盘符 × 模板」生成，不再写 `C:` / `D:` / `F:` 具体盘，`F:\ANSA` 这类自定义根进模板 |
+| 服务端兜底 `DEFAULT_ANSA_HOME` | 由 `%ProgramFiles%` 推导，不再写死 `C:\Program Files\...` |
+| 测试里的假路径 | 用 `tempfile` / `os.path.abspath` 现算 |
+
+新增 `tests/test_no_abs_paths.py`：扫活文档（README / USAGE / HANDOFF / SKILL / references /
+docs / tests README）**和 Python 源码**里的盘符路径，发现就失败。`CHANGELOG.md` 作为历史
+记录豁免——按当时的路径保留，不改写；`tools/split_instances.py`（12-08 的临时脚本，
+未入库、带操作者本机路径）豁免。
+
 ### 新增：`tools/sync_skills.py`，技能安装副本不再靠手工复制
 
 12-08 的教训（见下节「起因」）本质上是**安装副本落后于仓库**：`~/.workbuddy/skills/`

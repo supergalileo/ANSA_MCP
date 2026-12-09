@@ -2,8 +2,8 @@
 
 Runs INSIDE ANSA (needs the geometry kernel and a mesher).
 
-    PARAMS = {"src": r"D:/parts", "out_json": r"D:/out/_volume_geom.json",
-              "mpar": r"D:/proj/2P5MM.ansa_mpar"}
+    PARAMS = {"src": r"<parts>", "out_json": r"<out>/_volume_geom.json",
+              "mpar": r"<project>/2P5MM.ansa_mpar"}
     exec(open(r"<this file>", encoding="utf-8").read(), globals())
     RESULT = run(PARAMS)
 
@@ -129,9 +129,9 @@ def run(params):
 
 
 PARAMS = {
-    "src": r"D:/parts",
-    "out_json": r"D:/out/_volume_geom.json",
-    "mpar": r"D:/proj/2P5MM.ansa_mpar",
+    "src": r"<parts>",
+    "out_json": r"<out>/_volume_geom.json",
+    "mpar": r"<project>/2P5MM.ansa_mpar",
 }
 if globals().get("_VOLUME_AUTORUN", False):
     RESULT = run(PARAMS)

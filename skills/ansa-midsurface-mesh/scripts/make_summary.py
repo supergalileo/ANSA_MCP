@@ -1,6 +1,6 @@
 """Turn a finished batch's `_progress.jsonl` into the deliverable tables - no ANSA needed.
 
-    python scripts/make_summary.py --out D:/proj/out [--target 5.0] [--connectivity]
+    python scripts/make_summary.py --out <project>/out [--target 5.0] [--connectivity]
 
 Why this is separate from `process_folder.py`
 ---------------------------------------------

@@ -96,8 +96,8 @@ Two stages, because `base.Open()` on a part **replaces** the model.
 
 ```python
 exec(open(r"<skill>/scripts/bushing_connection.py", encoding="utf-8").read(), globals())
-RESULT = run({"stage": "extract", "rubber": [r"D:/parts/06_nonmetal"],
-              "work_dir": r"D:/work"})
+RESULT = run({"stage": "extract", "rubber": [r"<parts>/06_nonmetal"],
+              "work_dir": r"<workdir>"})
 ```
 
 Walks each rubber solid, takes `CreateCurvesAtTubesCenterLine` -> longest curve
@@ -109,9 +109,9 @@ diameter -> the bore), `r_out_est` (largest diameter -> rubber OD).
 ### Stage 2 - build on the structure
 
 ```python
-RESULT = run({"stage": "build", "geo": r"D:/work/bushing_geo.json",
+RESULT = run({"stage": "build", "geo": r"<workdir>/bushing_geo.json",
               "mode": "point", "k_rad": 1000.0,
-              "export_nas": r"D:/out/model_with_bushings.nas"})
+              "export_nas": r"<out>/model_with_bushings.nas"})
 ```
 
 `stage: "all"` extracts, reloads `PARAMS["structure"]`, then builds - one call

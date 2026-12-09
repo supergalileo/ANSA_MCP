@@ -18,8 +18,10 @@ import delivery_io as dio  # noqa: E402
 
 class TestStaging(unittest.TestCase):
     def test_keeps_folder_and_extension(self):
-        staged = dio.staging_path(r"D:\out\A001.nas", "R1")
-        self.assertEqual(staged, r"D:\out\A001.__stage_R1.nas")
+        # Absolute at runtime, but built here: no machine path is written down.
+        src = os.path.join(tempfile.gettempdir(), "out", "A001.nas")
+        staged = dio.staging_path(src, "R1")
+        self.assertEqual(staged, src[:-len(".nas")] + ".__stage_R1.nas")
         self.assertEqual(os.path.splitext(staged)[1], ".nas")
 
     def test_requires_a_path(self):

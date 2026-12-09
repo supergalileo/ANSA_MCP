@@ -97,15 +97,15 @@ whatever the bricks measure after realisation.
 
 ```python
 PARAMS = {
-    "catpart":    r"D:/case/R001_ADHESIVE.CATPart",
-    "audit_json": r"D:/case/_adh_audit.json",
-    "nas_dir":    r"D:/case/mesh",
+    "catpart":    r"<case>/R001_ADHESIVE.CATPart",
+    "audit_json": r"<case>/_adh_audit.json",
+    "nas_dir":    r"<case>/mesh",
     "rep":        "AdhesiveFace_RBE3_HEXA_RBE3",
     "material":   {"name": "adhesive", "E": 2000.0, "NU": 0.4, "RHO": 1.2e-9},
     "group_parts": True, "group_prefix": "ADH",
-    "probe_xml":  r"D:/case/_adh_conns.xml",
-    "export_nas": r"D:/case/adh_bond.nas",
-    "out_json":   r"D:/case/_adh_build.json",
+    "probe_xml":  r"<case>/_adh_conns.xml",
+    "export_nas": r"<case>/adh_bond.nas",
+    "out_json":   r"<case>/_adh_build.json",
 }
 exec(open(r"<skill>/scripts/adh_build.py", encoding="utf-8").read(), globals())
 RESULT
