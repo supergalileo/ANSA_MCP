@@ -72,7 +72,7 @@ WARNING，不再静默回落 ANSA 默认值。
 | --- | --- | --- |
 | `shell_rep.py` | 四边形 realize 后残留 0.005–0.05 mm 的 RBE2，求解器会拒绝 | 抽 `cleanup_rigid()`：按「连接是否认领」删 RBE2，删 <2 节点的 RBE3；孤儿 PSHELL **只报告不删**（删 PSHELL 曾让 GRID 重编号 74 个） |
 | `seam_final.py` | 只按 part 数判好坏，四边形下「两个 part + 无单元」算好 | 抽 `connections_without_fe()`，报告 `n_conn_no_fe`，新增 `delete_no_fe` |
-| `seam_chunks.py` | 硬编码 RBE2，四边形流程会把蜘蛛塞回去 | 抽 `realize_chunks()`，新增 `fe_type` 参数 |
+| `seam_chunks.py` | 硬编码 RBE2，四边形流程会把 RBE2 蛛网塞回去 | 抽 `realize_chunks()`，新增 `fe_type` 参数 |
 | `bolt_connection.py` | 目录只扫 `.catpart`，装 STEP 的目录返回空且无报错 | `BOLT_EXT` 扩到 8 种 CAD 格式；路径不存在告警；无面 / 无轴线的件写 `bolt_skipped.json` |
 
 ### 新增测试（全部离线，不占 license）
@@ -265,6 +265,8 @@ already meshed`；普查失败则改说「是否划出来未知」。
 已消失就报 `ANSA pid N is gone - the process exited or crashed after the script was
 sent...; ANSA log: <路径>`，并提示结果可能是半应用。这条是本次实测撞出来的：
 25.0.0 导入测试用的合成 STEP 时访问违例（`-1073741819`）直接崩了。
+
+## 2026-12-07
 
 ### 修：`split_step.py` 多实例只导出一份，镜像侧几何整块丢失
 
