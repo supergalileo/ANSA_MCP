@@ -39,6 +39,7 @@
 | `docs/` | 设计调研与实测记录（如 [连接建模 API 调研](docs/connectivity_api_survey_2026-11-10.md)） |
 | `tools/switch_ansa.py` | 列出本机 ANSA 安装并切换 MCP 配置里的 `ANSA_HOME` |
 | `tools/build_api_index.py` | 从 ANSA 自带 Sphinx 文档生成 `ansa_api_search` 索引 |
+| `tools/sync_skills.py` | 把 `skills/` 同步到 agent 的 skill 目录；`--check` 查漂移，`--install-hook` 装 pre-push 自动同步 |
 | `skills/ansa-midsurface-mesh/` | 抽中面 + 划网格 Skill |
 | `skills/ansa-midsurface-mesh/scripts/process_part.py` | 单件全流程：钣金判定 → 修复 → `Skin` → property 命名 → 划网格 → 保存 |
 | `skills/ansa-midsurface-mesh/scripts/process_folder.py` | 目录批量：`_progress.jsonl` 断点续跑、分块、并行 worker、异常清单 |
@@ -281,7 +282,7 @@ evidence: transport=ok · script=returned · model=GRID +1 · engineering=unveri
 - 从节点 = 孔半径 + 5 mm 内的整圈节点，靠**角度缺口 ≤45°**判完整性
 - 多层板合并到同一片 RBE2；单层板（焊接螺栓/盲孔）只建 1 片、不建梁
 
-安装：把 `skills/ansa-bolt-connection/` 复制到 `~/.workbuddy/skills/`。
+安装：`python tools\sync_skills.py`（六个技能一起同步；`--check` 查漂移，别手工复制——12-08 就是旧快照把已修的 bug 又踩了一遍）。
 
 用法（在 `ansa_run_python` / `ansa_run_async` 里执行）：
 
@@ -318,7 +319,7 @@ RESULT = run({
 - 板位不用手输：沿轴线在橡胶跨度内做 1 mm 直方图，自动取两块板的 z 位置（class5 上误差 <0.5 mm）
 - 孔缘环半径也从网格量（`_auto_band` 取"第一个已有 ≥6 个节点的半径"），不用假设 31.5 mm
 
-安装：把 `skills/ansa-bushing-connection/` 复制到 `~/.workbuddy/skills/`。
+安装：`python tools\sync_skills.py`（六个技能一起同步，别手工复制）。
 
 用法（在 `ansa_run_python` / `ansa_run_async` 里执行）：
 
@@ -362,8 +363,8 @@ RESULT = run({
 `08_bolt` / `09_bushing` / `04_weld_spot` / `03_weld_seam` / `07_adhesive`；
 需要**实体网格**的铸件/锻件进 `11_solid`（按名称判定，按墙厚复核）；只有 `01_sheet` 进网格。
 
-安装：把 `skills/ansa-midsurface-mesh/` 复制到 agent 的 skill 目录
-（WorkBuddy / Claude Code 为 `~/.workbuddy/skills/`）。
+安装：`python tools\sync_skills.py`（默认同步到 `~/.workbuddy/skills/`；
+Claude Code 用 `--dest ~/.claude/skills`）。
 
 用法（在 `ansa_run_python` 里执行）：
 

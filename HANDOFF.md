@@ -34,6 +34,8 @@ python tests/test_baseline.py                      # 7 checks
 python tests/test_doctor.py                        # 16 checks
 python tests/test_launch_home.py                   # 9 checks（ANSA_HOME 解析）
 python tests/test_fmt.py                           # 13 checks（结果格式化契约）
+python tests/test_sync_skills.py                   # 15 checks（技能安装副本同步）
+python tools/sync_skills.py --check                # 安装副本与仓库是否一致（应为 0）
 python tests/test_shadowing_check.py               # 13 checks
 python tests/test_mcp.py                           # stdio 契约，22 工具
 python tools/check_shadowing.py                    # 模块名遮蔽（F823 类），应为 0 hit
@@ -82,6 +84,7 @@ tools/                 build_api_index.py（API 索引）、switch_ansa.py（切
 1. **版本号就是日期**，只写在 `CHANGELOG.md` 顶部；README/USAGE 不自带版本号。
 2. **每次改动同步文档**：行为变了 → `CHANGELOG.md`；命令变了 → `USAGE.md`；接口/参数变了 → `README.md` + 对应 `SKILL.md`。文档里不写易失效的行号，引用用章节名。
 3. **小步提交**，一个逻辑一件事，中文 commit，附「为什么」。推送前跑第 2 节的离线测试。
+3b. **改了 `skills/` 就同步安装副本**：`python tools/sync_skills.py`（pre-push 钩子已装，推送时自动跑；`--check` 可随时核）。安装副本落后于仓库的代价见第 7 节。
 4. **新增功能必须带离线测试**：不启动 ANSA、不依赖网络、只用标准库或 `mcp`。真实 ANSA 的部分写成 `tests/manual/` 或标注需要 license。
 5. **写操作必带 `operation_id`**；工具返回末尾保留 `evidence:` 一行，`engineering` 永远不自动升级。
 6. **导出物才是交付物**：`.nas` 必须能通过 `nas_checks.py`；材料表没有该件号就拒跑，不回退导入占位值；失败产物进 `_failed/`，绝不出现在交付路径。
@@ -160,7 +163,7 @@ tools/                 build_api_index.py（API 索引）、switch_ansa.py（切
 - **GitHub CI 装最新依赖**：mcp 2.x 会顶掉 1.x；锁版本要写在 `requirements.txt` 里，不能只靠本机环境。
 - **`bash -e` 会让「预期非 0 退出码」的测试步骤直接失败**：捕获退出码前先 `set +e`。
 - **文件编码/行尾**：仓库里混有 CRLF/LF，`git add` 会提示；功能不受影响，不要为了消除提示批量重写文件。
-- **`~/.workbuddy/skills/` 是安装副本，不是仓库**：它不会跟着 git 提交更新。12-08 的 class5 全链路跑在 11-17 ~ 12-05 分批复制的旧快照上，把 12-07 已修的多实例 bug 和 abspath 修复**重新发现、重新修了一遍**。判断脚本版本先比对文件内容，别看目录名；跑仓库里的流程别用指向 `~/.workbuddy/skills/` 的绝对路径 `exec`/`open`，那会绕过 `scripts_dir()` 的仓库优先规则（`28fff35`）。
+- **`~/.workbuddy/skills/` 是安装副本，不是仓库**：它不会跟着 git 提交更新。12-08 的 class5 全链路跑在 11-17 ~ 12-05 分批复制的旧快照上，把 12-07 已修的多实例 bug 和 abspath 修复**重新发现、重新修了一遍**。判断脚本版本先比对文件内容，别看目录名；跑仓库里的流程别用指向 `~/.workbuddy/skills/` 的绝对路径 `exec`/`open`，那会绕过 `scripts_dir()` 的仓库优先规则（`28fff35`）。现在用 `python tools/sync_skills.py` 同步（`--check` 查漂移、`--install-hook` 装 pre-push 自动同步），12-09 补装了漏掉的胶粘/焊点/衬套三个技能。
 - **本机 pip 下载 `files.pythonhosted.org` 只有 ~25 KB/s**，装大包改用镜像 + 本地安装；`pip` 对清华索引会静默返回 none。
 - **跑第 2 节的服务端测试要用 `.venv\Scripts\python.exe`**：系统 `python` 没装 `mcp`，`test_ledger` / `test_launch_home` / `test_fmt` / `test_mcp` 会一起报「Install either series」，看起来像代码回归。技能自己的离线套件只用标准库，系统 python 即可。
 - **ANSA 的 `DEFINED=NO`**：不翻成 YES 就导出，MAT1 会被静默丢掉，PSHELL 仍指向 MID 1。

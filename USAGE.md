@@ -132,18 +132,30 @@ python tools\build_api_index.py
 
 ## 3. 装 Skill
 
-把四个目录分别复制到 agent 的 skill 目录：
+一条命令把六个技能同步到 agent 的 skill 目录（默认 `%USERPROFILE%\.workbuddy\skills`）：
 
-| 技能 | 目标 |
+```bat
+python tools\sync_skills.py              :: 复制 + 清理仓库里已删除的旧文件
+python tools\sync_skills.py --check      :: 只比对，有漂移返回 1
+python tools\sync_skills.py --dest %USERPROFILE%\.claude\skills
+python tools\sync_skills.py --install-hook   :: 装 pre-push 钩子，推送前自动同步
+```
+
+| 技能 | 目录 |
 |---|---|
-| `skills\ansa-midsurface-mesh\` | `%USERPROFILE%\.workbuddy\skills\ansa-midsurface-mesh\` |
-| `skills\ansa-bolt-connection\` | `...\skills\ansa-bolt-connection\` |
-| `skills\ansa-seam-weld\` | `...\skills\ansa-seam-weld\` |
-| `skills\ansa-bushing-connection\` | `...\skills\ansa-bushing-connection\` |
+| 中面网格 | `skills\ansa-midsurface-mesh\` |
+| 螺栓 | `skills\ansa-bolt-connection\` |
+| 焊缝 | `skills\ansa-seam-weld\` |
+| 焊点 | `skills\ansa-spot-weld\` |
+| 胶粘 | `skills\ansa-adhesive-connection\` |
+| 衬套 | `skills\ansa-bushing-connection\` |
 
-Claude Code 原生路径是 `%USERPROFILE%\.claude\skills\<name>\`。
+**别手工复制。** 12-08 的 class5 全链路跑在 `~/.workbuddy/skills/` 的旧快照上
+（seam-weld 停在 11-21、midsurface 停在 12-05），把仓库 12-07 已修的两个 bug
+重新发现了一遍，白丢一天。`sync_skills.py` 只碰这六个目录，其他技能不动；
+`--check` 可以随时确认安装副本与仓库是否一致。
+
 `SKILL.md` 的 `description` 会自动触发——说「抽中面划 5mm 网格」「建螺栓连接」「这几根焊缝连起来」「建一个衬套连接」时 agent 会加载对应技能。
-
 装完**新开一次会话**才会出现在技能列表里。
 
 ---

@@ -11,6 +11,7 @@ run casually; the rest start ANSA and consume a licence.
 | `test_launch_home.py` | no | <1 s | `resolve_ansa_home()`: usable `ANSA_HOME` wins, a stale one must not shadow a real install, discovery failure falls back, the error names the doctor (9 checks) |
 | `test_fmt.py` | no | <1 s | result formatter contract: notes are rendered, a failed census is never printed as "unchanged", a refusal never claims a model change, and `get_entity_values` builds a script that ends in an expression (13 checks) |
 | `test_mcp.py` | no | ~3 s | MCP stdio handshake, tool list, a read-only tool call |
+| `test_sync_skills.py` | no | <1 s | `tools/sync_skills.py` on temp dirs: copy, detect a changed file, detect and prune a stale one, `--no-prune`, `--check` exit codes (15 checks) |
 | `test_shadowing_check.py` | no | <1 s | `tools/check_shadowing.py`: an F823-class bug (a function reads a module, then assigns to the same name) is reported; assign-then-read, parameters and `global` are not. Also asserts the repository itself has zero hits (13 checks) |
 | `test_baseline.py` | no | <1 s | executable baselines: `baselines/midsurface_540.json` (doc-derived, 7 checks) and `baselines/gemo_95.json` (measured here, 10 checks). Part/shell counts, Casting passes, hardware breakdown, PSHELL thickness read from the delivered decks, shared-output gates; `--selftest` (18 checks) proves the gates fire on drift |
 | `test_server.py` | yes, batch | ~20 s | real meshing session: operation-id replay, entity-count delta, overwrite guards (8 assertions) |
