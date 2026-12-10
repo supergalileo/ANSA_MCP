@@ -1,17 +1,18 @@
 # HANDOFF — 接手这个仓库前先读这里
 
 > 给下一个会话（人或 agent）的交接说明。目标：读这一份 + 三个文件，5 分钟内能改代码、能判断改动是否安全。
-> 最后更新：2026-12-09（以 `CHANGELOG.md` 顶部一节为准）
+> 最后更新：2026-12-10（以 `CHANGELOG.md` 顶部一节为准）
 
 ## 0. 当前状态（30 秒版）
 
 | 项 | 值 |
 |---|---|
 | 最新提交 | `git log -1` 为准；推送后 CI 四个 job 应为绿（红叉只出现在 12-05 中午 mcp 2.x 兼容那几次尝试） |
-| 技能 | 六个：中面网格 / 螺栓 / 焊缝 / **焊点 ACM** / **胶粘 adhesive** / 衬套 |
+| 技能 | 七个：中面网格 / 螺栓 / 焊缝 / 焊点 ACM / 胶粘 adhesive / 衬套 / **料厚灵敏度 DSA**（唯一不吃 ANSA 的那个） |
 | 今天做完（12-07） | 修完 6.0 的四项：拆分多实例丢几何、`seam_final` 不导出 deck、遮蔽无自检（新增 `tools/check_shadowing.py` + CI）、`parallel_batch --reset`。拆分修复经 ANSA 24.1.2 实测（双位置文件 2 PSHELL / 12 面 / bbox 160 mm）。**第二轮全量审查又修六处**：`ANSA_HOME` 自动发现（连同 doctor 扫盘 + 认配置）、导出/保存回读字节数、`ansa_shutdown` 从未优雅退出（`session` 未注入）、`ansa_open` 对 CAD/`.ansa` 的 `merge` 假承诺（实为整库替换，现需 `confirm`）、空模型 `verify` 报 `pass`、ANSA 崩溃只说「连不上」。**第三轮（12-08）**：`attach` 连错端口会掐掉在用的会话、自动启动无提示、`get_entity_values` 查不到就抛 traceback（改完还返回过空结果）、`mesh` 空操作报 ok、docstring 的 `NODE` 应为 `GRID` |
 | 上一次实测工作区 | `<workdir>/hm/BIW_run_20261205/`（BIW 553）、`<workdir>/hm/class5_run_20261206/`（副车架，含 README）—— 本机已清，需要时重新生成 |
 | 12-09 补 | 体积门（`volume_geom.py` / `volume_check.py` / `make_summary.py --geom`）、`--target` 目标尺寸参数、连接侧四处修复；本机 `~/.workbuddy/skills/` 的三个 skill 已整体换成仓库 HEAD，**别再用绝对路径 exec 旧副本**（见 §7） |
+| 12-10 补 | 第七个技能 `biw-thickness-sensitivity` 继承进仓库并修掉 11 个缺陷（最狠的是把模型整段抄进 bulk → `#2452`，以及"每侧两个加载点"时扭矩算一半）。class5 静力 13 s / DSA 18 s / K=45 239 N·m/deg（dK/dt 与有限差分差 1.2 %）；Model3 34.5 min / K=10 111 N·m/deg / Top5 +5.38 %。新增 `tests/test_build_deck.py`（63 checks），`test_no_abs_paths` 改为先剥 URL |
 | 下一步 | 6.1 的**包边**（`Hemming_Type`，接口与缝焊同源但未验证）；class5 若要用仓库版 `split_step` 重跑，注意它把 N 个实例放进**同一个 STEP**（补 SRR），和 12-08 临时方案「每实例一个 .stp」输入格式不同 |
 
 ## 1. 先读三个文件
@@ -72,7 +73,8 @@ ansa_iap.py            IAP 协议层（官方参考实现有 3 个 bug，这里�
 ansa_ledger.py         operation_id 幂等台账（success/pending/unknown/partial/failed）
 ansa_checks.py         快照 / 差异 / 结构自检的注入脚本
 ansa_doctor.py         安装诊断：找 ANSA、校验 mcp.json、打印可粘贴片段
-skills/                六个技能；ansa-midsurface-mesh 最大，焊点/胶粘是 2026-12-05 新增
+skills/                七个技能；ansa-midsurface-mesh 最大，焊点/胶粘是 12-05 新增，
+                       料厚灵敏度（biw-thickness-sensitivity）12-10 新增且不依赖 ANSA
   └─ scripts/nas_checks.py       导出后自证（读 .nas 回来判门禁）
   └─ scripts/material_binding.py  项目材料写入 MAT1 并回读
   └─ scripts/delivery_io.py       staging → 原子发布；失败件进 _failed/
@@ -113,6 +115,9 @@ tools/                 build_api_index.py（API 索引）、switch_ansa.py（切
 | class5 副车架的网格与焊缝 | 全链路真跑（24.1.2），但材料是假设的 `STEEL_DC04`（E 210000 / ν 0.3 / ρ 7.85e-9），**没有项目材料表**；装配 deck 有 29 条 <1.5 mm 短边（最短 0.266 mm）未处理，源头是焊缝节点插入切壳（壳 +143 与之吻合） |
 | 体积门的几何基准 | `volume_geom.run()` 需真 ANSA，只有 `shell_volume()` 用 fake 实体离线测过；25 件 class5 实测偏差 -0.90% ~ -0.09%（均值 -0.44%），**没有在其他车型/其他壁厚上验证过**。厚度内外同时偏的情况这道门抓不到 |
 | 焊道分块兜底（`seam_chunks`） | 22 条难接焊缝切 97 段，只有 13 段接上；成功率低，别当作最终手段，只在「单板凸台/加强筋」处兜底 |
+| 料厚灵敏度的 Model3 全链路 | ✅ 已实算（12-10）：204 MB deck、34.5 min、51 GB scratch（out-of-core）、K=10 111 N·m/deg、Top5 +5.38 %，与 12-09 手搭 deck 的报告逐位对齐 |
+| 料厚灵敏度的 `objective=mass` + 贴近基线约束 | 只验证了"宽界不出刚度块"；"贴近基线出块"沿用 `references` 旧实测，本次没重跑 |
+| 料厚灵敏度的弯曲工况 `KBEND` / `NEGKBEND` | 卡片按同一套规则生成，没有实算过 |
 | 焊接螺母与橡胶件的处理 | class5 里按接口处理（不进壳网格、不建 CBUSH/CBAR），**这是判断不是验证**：对偶件不在模型内，没有两侧结构可连 |
 
 ## 6. 待办（按优先级）
@@ -222,6 +227,15 @@ tools/                 build_api_index.py（API 索引）、switch_ansa.py（切
   会话扔掉，后续调用还会自动起个空实例，把「空模型」当答案。
 - **ANSA 崩了 / 会话没了，工具会自动起新实例**：所以任何「0 个单元」的答案都要先看
   结果头部有没有 auto-launch 提示，再决定信不信。
+- **Nastran 卡片名占满第 1–8 列，不是 7 列**：`"DEQATN " + f8i(id)` 会让方程落在第 16 列
+  （要求 17），`"BEGIN BULK"` 的前 8 列是 `BEGIN BU`，用 `line[:8].strip() == "BEGIN"` 判不出来。
+  两处都踩过，一次是 `#1601`，一次是"整段 case control 被当成 bulk 抄进去 → `#2452`"。
+- **`.sens` 只写"目标 + active 约束"**：约束满足了就不 active，刚度块直接消失；写
+  `KTOR ≥ 1.0` 的"非绑定约束"在 K 为正时等于白写（K 为负时反而被违反、出块——别把
+  "能出块"当成配置对了）。要稳定拿到就把它设成目标（`NEGKTOR`）。全局 `DESOBJ` 指向含
+  `DISP` 的 `DRESP2` 还会报 `#557`，得写进子工况。
+- **8 字符字段连科学计数法都只能占 8 列**：`"%.3e" % 1.235e8` = `1.235e+08`（9 字符）→ 整行串位。
+  兜底要用 `%.2e`。同理 `f8(1.0)` 写出 `"       1"`，`DCONSTR` 会把它当 TABLEDi 编号。
 
 ## 8. 一个新功能的推荐流程
 

@@ -5,14 +5,16 @@
 用 MCP 客户端（WorkBuddy / Claude Code / Cursor / Codex）直接驱动 **BETA CAE ANSA** 干活：
 查模型、划网格、抽中面、赋厚度、截图、导出求解器文件、执行任意 ANSA Python。
 
-附带六个可复用的 Agent Skill：**抽中面划壳网格**、**螺栓连接**、**焊缝连接（刚接/弹性杆/实体/四边形四种表示）**、**焊点连接（ACM：六面体 + RBE3，按层数 2T/3T/4T/5T 分组）**、**胶粘连接（adhesive：六面体 + RBE3，胶厚按 shell gap，按胶型分组）**、**橡胶衬套连接（零长度 / 真实长度 CBUSH）**，
+附带七个可复用的 Agent Skill：**抽中面划壳网格**、**螺栓连接**、**焊缝连接（刚接/弹性杆/实体/四边形四种表示）**、**焊点连接（ACM：六面体 + RBE3，按层数 2T/3T/4T/5T 分组）**、**胶粘连接（adhesive：六面体 + RBE3，胶厚按 shell gap，按胶型分组）**、**橡胶衬套连接（零长度 / 真实长度 CBUSH）**、
+**钣金料厚灵敏度（OptiStruct SOL 200 原生 DSA → .sens/.slk 排序 + 报告）**，
 以及一组模型状态工具（**快照 / 差异 / 结构自检**），用来回答「这一步到底改了什么、模型还完整吗」。
 
 > **English summary.** An MCP server that drives a live BETA CAE ANSA session over the
 > official Inter ANSA Protocol, plus reusable agent skills for mid-surface meshing,
-> bolted joints, seam welds, spot welds (ACM: hexa + RBE3) and adhesive bonds
-> (adhesive: hexa + RBE3, thickness follows the shell gap) and rubber bushings
-> (CBUSH). The server adds idempotent write operations (`operation_id`),
+> bolted joints, seam welds, spot welds (ACM: hexa + RBE3), adhesive bonds
+> (adhesive: hexa + RBE3, thickness follows the shell gap), rubber bushings
+> (CBUSH), and sheet-thickness sensitivity analysis (OptiStruct SOL 200 native
+> DSA → `.sens`/`.slk` ranking + report). The server adds idempotent write operations (`operation_id`),
 > an explicit `OUTCOME_UNKNOWN` state for lost responses, and layered evidence so a
 > caller can tell "the API returned" apart from "the model actually changed".
 > ANSA 24.1.2 (23.0.0+), Windows, MIT.
@@ -20,8 +22,9 @@
 **当前版本**：以 [CHANGELOG.md](CHANGELOG.md) 顶部一节为准（版本号即日期，本文不再另写）。
 实测环境 ANSA 24.1.2；随包的 API 索引取自 23.1.1 安装目录（5 689 条函数），
 装的是别的版本就用 `tools/build_api_index.py` 重建，见 [USAGE.md](USAGE.md) 第 9 节。
-最近两版：2026-12-05 新增 `ansa-spot-weld`（焊点 ACM，层数由 ANSA 投影实测）与
-`ansa-adhesive-connection`（胶粘 adhesive，胶厚按 shell gap）；
+最近三版：2026-12-10 新增 `biw-thickness-sensitivity`（OptiStruct DSA 料厚灵敏度，
+**不需要 ANSA**，用 OptiStruct 求解）；2026-12-05 新增 `ansa-spot-weld`（焊点 ACM，
+层数由 ANSA 投影实测）与 `ansa-adhesive-connection`（胶粘 adhesive，胶厚按 shell gap）；
 2026-11-28 新增 `ansa-bushing-connection`（CBUSH/PBUSH 橡胶衬套）。
 
 ---
@@ -66,6 +69,10 @@
 | `skills/ansa-seam-weld/scripts/rbe2_to_bar.py` | 后处理：把每个两节点 RBE2 换成 CBAR（PBARL ROD），并补回导出丢失的 DIM1 |
 | `skills/ansa-seam-weld/scripts/solid_rep.py` | 实体焊缝：`RBE3-HEXA-RBE3` 出 CHEXA 砖 + 两侧 RBE3，并补上导出缺失的 MAT1 |
 | `skills/ansa-seam-weld/scripts/shell_rep.py` | 四边形焊缝：`OVERLAP-SHELL` 出共节点 CQUAD4，统计重划与改属性副作用并列出失败焊缝 |
+| `skills/biw-thickness-sensitivity/` | 料厚灵敏度 Skill：OptiStruct SOL 200 DSA → `.sens/.slk` 排序 + 报告（不依赖 ANSA） |
+| `skills/biw-thickness-sensitivity/scripts/build_dsa_deck.py` | 生成 DSA deck 并自检：模型自带工况卡剔除、`DEQATN` 列位、扭矩由载荷坐标求和 |
+| `skills/biw-thickness-sensitivity/scripts/parse_sens.py` | `.sens` → CSV：响应名按 `.slk` + config 推断、单位换算、符号归一、读回基线 K0 |
+| `skills/biw-thickness-sensitivity/scripts/make_report.py` | 柱状图 + Markdown 摘要（Top20、+10 % 叠加、低效件减重方案） |
 | `skills/ansa-spot-weld/` | 焊点 Skill：连接参考库 → 每点挂准层数 → ACM（CHEXA + RBE3） |
 | `skills/ansa-spot-weld/scripts/spot_extract.py` | 连接库扫描：一个 CAD body 一个 PSHELL 组，输出坐标/尺寸/形状（点 vs 条） |
 | `skills/ansa-spot-weld/scripts/spot_audit.py` | 离线核查：每点半径内几块板、最近节点、判定（不需要 ANSA） |
@@ -282,7 +289,7 @@ evidence: transport=ok · script=returned · model=GRID +1 · engineering=unveri
 - 从节点 = 孔半径 + 5 mm 内的整圈节点，靠**角度缺口 ≤45°**判完整性
 - 多层板合并到同一片 RBE2；单层板（焊接螺栓/盲孔）只建 1 片、不建梁
 
-安装：`python tools\sync_skills.py`（六个技能一起同步；`--check` 查漂移，别手工复制——12-08 就是旧快照把已修的 bug 又踩了一遍）。
+安装：`python tools\sync_skills.py`（七个技能一起同步；`--check` 查漂移，别手工复制——12-08 就是旧快照把已修的 bug 又踩了一遍）。
 
 用法（在 `ansa_run_python` / `ansa_run_async` 里执行）：
 

@@ -2,8 +2,106 @@
 
 按时间倒序。每条只写「改了什么、为什么」，不写「优化了体验」这类空话。
 
-**当前版本：2026-12-09**。版本号就是日期，以本文件最上面的一节为准；
+**当前版本：2026-12-10**。版本号就是日期，以本文件最上面的一节为准；
 README / USAGE 不再各自写版本号，改动到这里就同步。
+
+## 2026-12-10
+
+### 新增：第七个技能 `biw-thickness-sensitivity`（OptiStruct DSA 料厚灵敏度）
+
+从 `_dist` 的分发包继承进仓库。这是本仓库第一个**不依赖 ANSA** 的技能：输入求解器 deck，
+用 OptiStruct SOL 200 的原生设计灵敏度（DSA）算出每个 PSHELL 厚度对扭转刚度/弯曲刚度的
+偏导，出排序、柱状图与减重方案。
+
+| 文件 | 作用 |
+|---|---|
+| `scripts/inspect_model.py` | 只读体检：规模、质量、包络、厚度、已有工况卡、节点校验 |
+| `scripts/build_dsa_deck.py` | 生成 SOL 200 DSA deck + 自检（列位/列宽/节点/符号/工况卡剔除） |
+| `scripts/run_optistruct.py` | 跑求解器，`.0.sens` 落地即提前终止；求解器按「盘符 × 模板」自动发现 |
+| `scripts/parse_sens.py` | `.sens` → CSV：响应名、单位换算、符号归一、回读基线 K0，写 `sens_meta.json` |
+| `scripts/make_report.py` | 柱状图 + Markdown 摘要（Top20、+10 % 叠加、低效件减重） |
+| `references/*.md` | VTD-DS-075 要点、已验证卡片模板、报错对照 |
+| `examples/*.md` | 副车架 / Model3 两份完整实算报告（历史记录，路径按当时保留） |
+
+### 修：随包脚本的 11 个缺陷（全部在 OptiStruct 2020 上实测确认）
+
+审查不是读代码找"像 bug 的地方"，而是把 class5 副车架真的跑了一遍（静力 13 s、
+SOL 200 + DSA 18 s），拿 `.out`/`.sens`/`.pch` 对照。发现的问题按严重度：
+
+| # | 文件 | 问题 | 证据 | 修法 |
+|---|---|---|---|---|
+| 1 | `build_dsa_deck.py` | 把输入模型整段抄进 `BEGIN BULK`。模型自带 `SOL/CEND/SUBCASE/BEGIN BULK` 时就出现**两个** `BEGIN BULK` | `*** ERROR #2452 BEGIN BULK repeated in the input file`，`PROGRAM STOPPED`，一个单元都没算 | 只取 `BEGIN BULK` 之后的 bulk 段；模型自带的 `SPC/SPC1/SPCADD/FORCE/MOMENT/LOAD/PLOAD*` 一并剔除（编号会跟新生成的撞），剔了多少写进 `dropped_case_cards` |
+| 2 | `build_dsa_deck.py` | `DEQATN` 卡名只占 7 列（`"DEQATN " + id`），方程落在第 16 列而不是 17 | 与本技能自己的 `references` 规则冲突，实测同一写法在换行位置后报 `#1601` | 卡名 `ljust(8)`，ID 占 9–16，方程从 17 起 |
+| 3 | `build_dsa_deck.py` | `f8(1.0)` 写出 `"       1"`，`DCONSTR` 下界变成整数 | 规则明确：整数下界被当 TABLEDi 编号（`Missing TABLEDi #1`） | 新增 `f8r()`：实数字段一律带小数点；`f8`/`f8r` 的科学计数兜底改成 `%.2e`（`%.3e` 是 9 字符会串位） |
+| 4 | `build_dsa_deck.py` | 扭矩用 `F = abs(load[0].fz)`，即"每侧只有一个加载点" | class5 每侧 2 个点（±500 N），按 `load[0]` 得 T=380 000 N·mm，实际 760 000；`C=T·L` 差一倍 | 改成 `Mx = Σ(y·Fz − z·Fy)` 按坐标求和，任意布点都对；`torque_Nmm` / `ktor_constant_C` 写进返回值 |
+| 5 | `build_dsa_deck.py` | 刚度响应用 `DCONSTR … 1.0` 兜底"非绑定约束"，而**约束满足就不会 active**，`.sens` 里没有刚度块 | 实测：`fl/fr` 配反时 K=−2.592E+09 被违反→出块；配正后 K=+2.592E+09 满足→只剩 MASS 一块 | 加 `objective` 模式：默认 `stiffness`（`DESOBJ(MIN)=20` 指向 `NEGKTOR`，目标必成块，不需要基线 K）；`mass` 模式要求 `constraints.lower≈基线×0.995`，缺了就警告 |
+| 6 | `build_dsa_deck.py` | `DESOBJ(MIN)` 写在 `CEND` 之后（全局） | `*** ERROR #557 DRESP1 2 is not referenced from within a static SUBCASE` | `DESOBJ` 写进 `SUBCASE 1`；`DESSUB` 只在 mass 模式写（否则 `#553 Nonexistent constraint #30`） |
+| 7 | `parse_sens.py` | 块名按"条数"对齐。位移响应落在 SPC 自由度上时不单独成块（实测 4 个位移响应一个块都没有） | 块数 ≠ 响应数时 dK 会贴到错的 PID 上 | 名字来源三档：`.slk` → 按 config 推断（`MASS`? + `KTOR/KBEND`，含 `NEGKTOR` 符号）→ 量级猜 |
+| 8 | `parse_sens.py` | 符号归一 `neg >= 0.9*len(vals)`：薄弱件灵敏度**正好为 0.0**，25 件里 6 个 0 就把归一稀释掉 | 报告整篇负数（"Top5 各 +10 % 厚 → −15.24 % 刚度"） | 只统计非零项；`NEGKTOR` 前缀按 `-1` 换算 |
+| 9 | `make_report.py` | SVG 里 `width="100%%"`（未被 `%` 格式化的字面量）、减重候选把负灵敏度件也算进去、"效率 ≤ 中位"缺失 | SVG 不是合法属性；负灵敏度件被当成"低效"列进减薄名单 | 修字面量；候选只取 `dK>0 且 dM>0`，按效率中位数筛，件数不足 40 时不"全选" |
+
+顺带：`run_optistruct.py` 里写死的 `F:/Altair/2020/...` 换成自动发现（`OPTISTRUCT_BAT` >
+`--solver-bat` > config > 扫盘），`.out` 轮询只读末尾 64 KB（大模型 `.out` 几十 MB）；
+`inspect_model.py` 空模型/指错文件不再抛 `ValueError`，直接报"没有可统计的内容"并 exit 1，
+有 CHEXA/CPENTA/CTETRA 时提示"质量只算 PSHELL"。
+
+### 实算：class5 副车架（66 899 壳 / 41 万自由度）
+
+| 项 | 值 |
+|---|---|
+| 生成 deck | 7.2 MB，10 s（模型自带 `SOL 101/CEND/SUBCASE` → 剔除 1 SPC1 + 4 FORCE） |
+| 求解（SOL 200 + DSA，8 线程，`--stop-at-sens`） | **18 s**，0 个 ERROR |
+| 基线刚度 K0 | 2.592×10⁹ N·mm/rad = **45 239 N·m/deg**（单点测法；报告口径两点平均是 50 972，差在测点选择） |
+| dK/dt（DSA 切线） | PID 5 = **7 073** (N·m/deg)/mm |
+| 同一件的有限差分（+10 %，另跑 2 次 SOL 101） | **6 987** (N·m/deg)/mm，DSA 高 **1.2 %**（切线 vs 割线，方向与量级都对） |
+| 排序 | PID 5 / 13 / 11 / 14 / 12 / 3 …，与 `examples/01` 的 25 件排序一致 |
+
+也就是说 `C = T·L`、单位换算、符号归一三处现在互相对得上；改之前的 `F·L*L` 版本在这份
+"每侧两个加载点"的模型上会把绝对值算成一半，而排序看不出来——这类错误最容易蒙过关。
+
+### 实算：Model3 白车身（1 435 909 GRID / 1 332 662 单元 / 135 PSHELL / 8.6 M 自由度）
+
+| 项 | 值 |
+|---|---|
+| 生成 deck | 204 MB，10 s（纯 bulk 模型，没有 case control 可剔） |
+| 求解（14 线程，`--stop-at-sens`） | **34.5 min**（静态 + DSA 迭代 0），0 个 ERROR；scratch 峰值 **51 GB**（out-of-core，估算上限 126 GB） |
+| 基线刚度 K0 | −5.793×10⁸（`NEGKTOR`）→ **10 111 N·m/deg**，与 `examples/02` 手搭 deck 的 10 110 一致 |
+| Top 灵敏度 | 174 = **+1080**、13 = +658、201 = +630、215 = +590、33 = +555 (N·m/deg)/mm |
+| Top5 / Top20 各 +10 % 厚 | **+5.38 % / +10.22 %**（`examples/02`：+5.38 % / +10.22 %） |
+| 最低效 40 件各 −10 % | 减重 **9.0 kg（2.3 %）**，刚度 **−0.17 %**（`examples/02`：8.9 kg / −0.16 %） |
+
+前十名的 PID 与数值与 2026-12-09 那份手搭 deck 的报告**逐位对齐**，差在 dM 来源
+（本次用几何 `mass/t`，报告当时读 `.sens` 的 MASS 块）与 40 件选取的边界。
+
+### 修（第二轮，mass 模式实测又抓出两个）
+
+| # | 问题 | 证据 | 修法 |
+|---|---|---|---|
+| 10 | 第一轮把 `SENSITIVITY/SENSOUT/OUTPUT,HGSENS` 顺手缩进了 `objective=stiffness` 分支 | mass 模式跑完 25 s、**没有 `.0.sens` 也没有 `.0.slk`**，`.out` 一句报错都没有——最阴的一种失败 | 三条 I/O 请求无条件写进 `SUBCASE 1` |
+| 11 | `DESOBJ(MIN)` 的位置只对了一半 | `#557` 有两种相反措辞：含 `DISP` 的 `DRESP2` 要写在子工况**内**，`MASS` 要写在第一个子工况**之前**；摆反都直接停机 | 按 `objective` 自动选位置 |
+
+`parse_sens` 的 K0 正则原来要求带符号（`[-+]`），而 `RETAINED` 表里正值写作 `2.592E+09`，
+mass 模式下就读不出 K0；已放宽为可选符号。
+
+### 新增：离线测试 63 checks（不启动求解器、不占 license）
+
+`skills/biw-thickness-sensitivity/tests/test_build_deck.py`：造 8 个 GRID 的固定格式小模型，
+把上面 9 个缺陷逐条钉住（重复 `BEGIN BULK`、`DEQATN` 列位、`DCONSTR` 小数点、扭矩求和、
+`fl/fr` 配反的警告、同节点除零、缺节点、覆盖保护、`NEGKTOR` 符号、0 值不稀释归一、
+SVG 是合法 XML、减重名单排除负灵敏度）。已接进 CI 与 `tests/README.md`。
+
+`tests/test_no_abs_paths.py` 改为先剥掉 `http(s)://` 再匹配：`<svg xmlns="http://…">`
+会被读成 `p:/` 的假阳性。
+
+### 未验证 / 别当成已验证
+
+| 项 | 状态 |
+|---|---|
+| Model3 白车身（8.6 M 自由度）全链路 | ✅ 已实算：34.5 min，K=10 111 N·m/deg，Top5 +5.38 %，与手搭 deck 的报告逐位对齐（见上） |
+| `objective=mass` + 贴近基线的 `DCONSTR` | ✅ 已实测（class5）：`lower=2.580e9` → `RETAINED` 标 `A`，`.sens` 两块，dK 与 stiffness 模式逐位相同 |
+| 弯曲工况 `KBEND` | 卡片按同一套规则生成，**没有实算过**；`dKB_N_per_mm` 列未验证 |
+| `NEGKBEND` | 同上 |
+| 23.x / 25.x | 只在 2020（本地唯一一份）上跑过 |
 
 ## 2026-12-09
 

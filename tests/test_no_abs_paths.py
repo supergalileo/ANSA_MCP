@@ -43,6 +43,9 @@ PY_ALLOW = ("<盘>",)
 # `y:\n` in a string literal is not a path; require the char after the slash to
 # be something a drive path would plausibly continue with.
 ABS_PY = re.compile(r"[A-Za-z]:[\\/](?![ntr])")
+# `http://` / `https://` is not a drive letter; strip URLs before matching so an
+# `<svg xmlns=...>` literal does not look like `p:/`.
+URL = re.compile(r"https?://[^\s\"'<>]*")
 
 FAIL: list[str] = []
 TOTAL = [0]
@@ -93,7 +96,7 @@ def main() -> int:
         for n, line in enumerate(p.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
             if any(a in line for a in PY_ALLOW):
                 continue
-            if ABS_PY.search(line):
+            if ABS_PY.search(URL.sub("", line)):
                 py_hits.append("%s:%d: %s" % (rel, n, line.strip()[:110]))
     check("no drive-letter paths in Python sources", not py_hits,
           "\n    " + "\n    ".join(py_hits[:12]))

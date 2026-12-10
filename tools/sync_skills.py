@@ -11,8 +11,9 @@ the repo without somebody noticing.
     python tools/sync_skills.py --dest DIR  # another agent's skill folder
     python tools/sync_skills.py --install-hook   # sync automatically before every push
 
-Only the six folders that exist in `skills/` are touched: anything else the user
-installed stays exactly where it is.
+Only the folders that exist in `skills/` are touched: anything else the user
+installed stays exactly where it is. The list is globbed, not hardcoded, so a new
+skill is picked up without editing this file (`biw-thickness-sensitivity`, 12-10).
 """
 from __future__ import annotations
 

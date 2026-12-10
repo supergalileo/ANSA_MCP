@@ -12,7 +12,8 @@ run casually; the rest start ANSA and consume a licence.
 | `test_fmt.py` | no | <1 s | result formatter contract: notes are rendered, a failed census is never printed as "unchanged", a refusal never claims a model change, and `get_entity_values` builds a script that ends in an expression (13 checks) |
 | `test_mcp.py` | no | ~3 s | MCP stdio handshake, tool list, a read-only tool call |
 | `test_sync_skills.py` | no | <1 s | `tools/sync_skills.py` on temp dirs: copy, detect a changed file, detect and prune a stale one, `--no-prune`, `--check` exit codes (15 checks) |
-| `test_no_abs_paths.py` | no | <1 s | no drive-letter paths in the living docs (`CHANGELOG.md` exempt): placeholders only (4 checks) |
+| `test_no_abs_paths.py` | no | <1 s | no drive-letter paths in the living docs (`CHANGELOG.md` exempt): placeholders only. `http(s)://` is stripped first so an `<svg xmlns=...>` literal is not mistaken for a drive path (5 checks) |
+| `skills/biw-thickness-sensitivity/tests/test_build_deck.py` | no | ~2 s | DSA deck builder + `.sens` parser + report: model case control is stripped (a second `BEGIN BULK` is a hard `#2452`), `DEQATN` equation at column 17, `DCONSTR` bound keeps its decimal point, torque summed from load coordinates (two points per side ≠ half), `NEGKTOR` sign, `.sens` blocks mapped by response name, sign normalisation with zero-sensitivity parts, SVG is valid XML (63 checks) |
 | `test_shadowing_check.py` | no | <1 s | `tools/check_shadowing.py`: an F823-class bug (a function reads a module, then assigns to the same name) is reported; assign-then-read, parameters and `global` are not. Also asserts the repository itself has zero hits (13 checks) |
 | `test_baseline.py` | no | <1 s | executable baselines: `baselines/midsurface_540.json` (doc-derived, 7 checks) and `baselines/gemo_95.json` (measured here, 10 checks). Part/shell counts, Casting passes, hardware breakdown, PSHELL thickness read from the delivered decks, shared-output gates; `--selftest` (18 checks) proves the gates fire on drift |
 | `test_server.py` | yes, batch | ~20 s | real meshing session: operation-id replay, entity-count delta, overwrite guards (8 assertions) |
@@ -31,6 +32,7 @@ python tests/test_fmt.py             # offline, no licence
 python tests/test_mcp.py             # stdio contract, no licence
 python tests/test_shadowing_check.py # module-shadowing gate (F823 class), no licence
 python tools/check_shadowing.py      # the gate itself over the whole repo
+python skills/biw-thickness-sensitivity/tests/test_build_deck.py   # DSA deck/parse/report, no licence
 python tests/test_baseline.py        # baseline file sanity; add --selftest or an out_dir
 python tests/test_baseline.py --baseline tests/baselines/gemo_95.json out/gemo_run2 --casting out/gemo_cast3
                                      # assert a finished gemo run against the measured baseline
