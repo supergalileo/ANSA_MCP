@@ -1,0 +1,50 @@
+{
+  "_说明": "复制为 config.json 后改 model / workdir / cases。_ 开头的键会被脚本忽略。路径一律用真实参数传，不要把本机的盘符路径固化进来。",
+  "title": "MY_BIW torsion DSA",
+  "model": "<case>/BIW.nas",
+  "workdir": "<out>/biw_sens",
+  "jobname": "st",
+  "desmax": 1,
+  "threads": 14,
+  "_solver_bat": "留空或删掉就走自动发现（OPTISTRUCT_BAT 环境变量 > --solver-bat > 本键 > 扫盘）",
+  "solver_bat": "",
+
+  "_objective": "auto = 单工况用 stiffness（NEGKTOR 当目标，不需要基线 K）；多工况用 mass。也可显式写 stiffness / mass。",
+  "objective": "auto",
+  "_constraints": "只有 objective=mass 时才用。lower 要贴近基线刚度（基线×0.995），否则约束不 active、.sens 里没有刚度块。",
+  "constraints": { "lower": null },
+
+  "cases": [
+    {
+      "_type": "扭转：后减振器座全约束，前减振器座 ±Fz；T 由 Σ(y·Fz − z·Fy) 算出，C = T·arm_mm",
+      "type": "torsion",
+      "label": "TORSION",
+      "fix":   { "nodes": [1461250, 1461241], "dof": "123456" },
+      "load":  [ { "node": 1461246, "fz": -1000.0 },
+                 { "node": 1461249, "fz":  1000.0 } ],
+      "arm_mm": 963.8,
+      "measure": { "fl": 1461246, "fr": 1461249, "rl": 1461250, "rr": 1461241 }
+    },
+    {
+      "_type": "弯曲：4 个减振器座 z 向支承（必须再约束 x/y，否则有刚体模态），门槛梁中部 −Fz",
+      "type": "bend",
+      "label": "BENDING",
+      "fix":   [ { "nodes": [1461246], "dof": "123456" },
+                 { "nodes": [1461249], "dof": "23" },
+                 { "nodes": [1461250, 1461241], "dof": "3" } ],
+      "load":  [ { "node": 1403561, "fz": -1000.0 },
+                 { "node": 1340299, "fz": -1000.0 } ],
+      "measure": { "ml": 1403561, "mr": 1340299 }
+    }
+  ],
+
+  "design_vars": {
+    "kind": "PSHELL_T",
+    "lo_factor": 0.8,
+    "hi_factor": 1.2,
+    "min_t": 0.0,
+    "pids": null
+  },
+
+  "output": { "sens_frequency": "FL" }
+}

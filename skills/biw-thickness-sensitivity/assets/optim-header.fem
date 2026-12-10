@@ -1,0 +1,96 @@
+$
+$ ============================================================================
+$  OptiStruct SOL 200 尺寸优化（料厚 gauge）—— 头部模板
+$  单位：mm, N, t, s        来源：biw-thickness-sensitivity skill
+$
+$  【用法】本文件分两段：
+$      A 段（到 BEGIN BULK 为止）整段替换原 deck 的 SOL 101 / CEND 区；
+$      B 段（BEGIN BULK 之后到 ENDDATA）追加到原 deck 的 ENDDATA 之前。
+$    两段里的 PID、节点号、上下限都必须换成你模型的真实值。
+$
+$  【只看灵敏度、不做优化】把 DOPTPRM 的 DESMAX 改成 1，其余不动，
+$    迭代 0 就会写出 <job>.0.sens / .0.slk，落盘后即可终止求解。
+$
+$  【编码】注释为 UTF-8 中文；若求解器对非 ASCII 报警，删掉所有 $ 行即可，
+$    不影响计算（$ 开头的行整行被忽略）。
+$ ============================================================================
+$
+$ ---------------------------- A 段：CEND 与子工况 ---------------------------
+SOL 200
+CEND
+DESOBJ(MIN) = 1              $ 优化目标 = 响应 ID 1（本例为 MASS）
+TITLE = BIW thickness sizing - SOL 200
+SUBCASE 1
+   LABEL = TORSION           $ 工况名，出现在 .out / .hist
+   ANALYSIS = STATICS
+   SPC = 1                   $ 已有约束集
+   LOAD = 2                  $ 已有载荷集
+   DESSUB = 10               $ 参与优化的约束集 = DCONADD 的 ID
+   SENSITIVITY = ALL         $ 输出响应 + 灵敏度 -> *.slk
+   SENSOUT = FL              $ 只在首/末次迭代输出，DESMAX>1 时防止文件爆量
+   OUTPUT  HGSENS  FL  ALL   $ -> *.0.sens（ASCII，无表头）
+   DISPLACEMENT(PUNCH,REAL) = ALL   $ 复核用，可删
+$  多工况时每个 SUBCASE 都要写 DESSUB；SENSITIVITY 只需写一次
+BEGIN BULK
+$
+$ ---------------------- B 段：优化卡片（贴到 ENDDATA 前） --------------------
+$
+$ ---- 0) 优化控制 ---------------------------------------------------------
+DOPTPRM DESMAX        15
+$        其他常用项：DELP 0.2（每步最大相对变化）/ CONV1 1E-3（收敛判据）
+$                      DESPOT 1（设计点取最优可行解）
+$
+$ ---- 1) 设计变量：每个 PSHELL 一个厚度 DV -------------------------------
+$  DESVAR, ID, LABEL, XINIT(初始), XLB(下限), XUB(上限)
+$  上下限建议 ±20 %：XLB = 0.8*t0，XUB = 1.2*t0；薄板再兜一个工艺下限（如 1.2）
+DESVAR         1T101         2.0     1.6     2.4
+DESVAR         2T102         1.5     1.2     1.8
+$  ... 每个 PSHELL 一条，ID 从 1 连续编号（灵敏度按此顺序输出）
+$
+$ ---- 2) DV 与属性关联：DVPREL1, ID, PSHELL, PID, 4(T), C0 / 续行 DVID, COEF
+$        PID = 要控的 PSHELL ID；第 5 字段固定 4 表示厚度 T；续行第 1 列必须是 '+'
+DVPREL1        1PSHELL       101       4     0.0
++              1     1.0
+DVPREL1        2PSHELL       102       4     0.0
++              2     1.0
+$
+$ ---- 3) 响应：质量 + 4 个位移 --------------------------------------------
+$  DRESP1, ID, LABEL, MASS
+DRESP1         1MASS    MASS    
+$  位移：L1/L2 = 左侧两点，R1/R2 = 右侧两点（同一截面的左右，别按节点号顺排）
+$  名字必须与 DEQATN 的形参逐字一致，否则方程响应算不出来
+$  ATTA = 分量（1/2/3 = x/y/z），ATT1 = 节点号
+$  写法固定为：DISP + 空8(PTYPE) + 空8(REGION) + 分量 + 空8 + 节点号
+DRESP1        11L1      DISP                           3          900001
+DRESP1        12L2      DISP                           3          900002
+DRESP1        13R1      DISP                           3          900003
+DRESP1        14R2      DISP                           3          900004
+$
+$ ---- 4) 刚度响应（可选）：DEQATN + DRESP2 -------------------------------
+$  DEQATN 的方程必须从第 17 列起，且整行只能到第 72 列（超了要续行 +）
+$  KTOR = C/((R1+R2)-(L1+L2))，C = 4*F*L^2（F 单侧力 N、L 半轮距 mm）
+$  本行示例 C = 4*500*760^2 = 1.155E+9。常数必须先乘好，写成 4.0*500.0*760.0*760.0
+$  会超 72 列而报 Syntax error in DEQATN
+DEQATN         1KTOR(L1,L2,R1,R2)=1.155E+9/((R1+R2)-(L1+L2))
+$  DRESP2 只写 4 个字段：ID, LABEL, EQID（不写 FUNC 即默认 EQATN）；
+$  续行第 2 字段必须是 DRESP1，其后按 DEQATN 形参顺序给 4 个位移响应 ID
+DRESP2        20KTOR           1
++       DRESP1        11      12      13      14
+$
+$ ---- 5) 约束：DCONSTR 单条 + DCONADD 汇总集 ------------------------------
+$  !! 上下限必须带小数点：写 1000 会被当作 TABLEDi 编号（ERROR 1601）
+$  位移上下限 = 基线值 × 容差，例：基线 uz = -0.1098 -> 下限 -0.11036（放宽 0.5 %）
+DCONSTR       21      11-0.11036        
+DCONSTR       22      12         0.11036
+$  13/14 未给约束 = 不受限；需要时照抄 21/22 换 ID 即可
+$
+$  刚度约束：下限必须填【基线 KTOR × 0.995】这种贴近基线的值。
+$  写成 -1000 之类的宽界，约束不 active，.sens 里根本不会出现 KTOR 块
+$  （.sens 只输出目标与 active 约束的灵敏度）。示例 2.877E+9 是某副车架的基线
+$  量级，务必换成你自己跑出来的值。KTOR 为负时下限也写负值，别写正的。
+DCONSTR       30      202.877E+9        
+$
+$  DCONADD 把上面所有约束收成集合 10，与 SUBCASE 里的 DESSUB = 10 对应
+DCONADD       10      21      22      30
+ENDDATA
+$
