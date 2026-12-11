@@ -80,6 +80,14 @@ def main():
         SK.apply(src / "demo", dst / "demo", d, prune=False)
         check("--no-prune keeps stale files", (dst / "demo" / "keep.md").exists())
 
+        # the pre-push hook must be loud on failure and still let the push go
+        hook = SK.hook_text()
+        check("hook reports a failed sync", "skill sync FAILED" in hook)
+        check("hook never blocks the push", hook.rstrip().endswith("exit 0"))
+        check("hook does not swallow the tool's output", "2>&1" in hook
+              and ">/dev/null 2>&1" not in hook.replace("command -v \"$PY\" >/dev/null 2>&1", ""))
+        check("hook is marked so --install-hook can refresh it", SK.MARKER in hook)
+
         # the CLI must report drift with exit 1 and repair with 0
         repo_skills = SK.SRC
         if repo_skills.is_dir():
