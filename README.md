@@ -5,7 +5,8 @@
 用 MCP 客户端（WorkBuddy / Claude Code / Cursor / Codex）直接驱动 **BETA CAE ANSA** 干活：
 查模型、划网格、抽中面、赋厚度、截图、导出求解器文件、执行任意 ANSA Python。
 
-附带七个可复用的 Agent Skill：**抽中面划壳网格**、**螺栓连接**、**焊缝连接（刚接/弹性杆/实体/四边形四种表示）**、**焊点连接（ACM：六面体 + RBE3，按层数 2T/3T/4T/5T 分组）**、**胶粘连接（adhesive：六面体 + RBE3，胶厚按 shell gap，按胶型分组）**、**橡胶衬套连接（零长度 / 真实长度 CBUSH）**、
+附带八个可复用的 Agent Skill：**抽中面划壳网格**、**螺栓连接**、**焊缝连接（刚接/弹性杆/实体/四边形四种表示）**、**焊点连接（ACM：六面体 + RBE3，按层数 2T/3T/4T/5T 分组）**、**胶粘连接（adhesive：六面体 + RBE3，胶厚按 shell gap，按胶型分组）**、**橡胶衬套连接（零长度 / 真实长度 CBUSH）**、
+**白车身刚度/模态工况头文件（VTD-DS-071：扭转 / 弯曲 / 模态三工况，含 RBE2 座点自动抓取与俯视图确认）**、
 **钣金料厚灵敏度（OptiStruct SOL 200 原生 DSA → .sens/.slk 排序 + 报告）**，
 以及一组模型状态工具（**快照 / 差异 / 结构自检**），用来回答「这一步到底改了什么、模型还完整吗」。
 
@@ -69,6 +70,9 @@
 | `skills/ansa-seam-weld/scripts/rbe2_to_bar.py` | 后处理：把每个两节点 RBE2 换成 CBAR（PBARL ROD），并补回导出丢失的 DIM1 |
 | `skills/ansa-seam-weld/scripts/solid_rep.py` | 实体焊缝：`RBE3-HEXA-RBE3` 出 CHEXA 砖 + 两侧 RBE3，并补上导出缺失的 MAT1 |
 | `skills/ansa-seam-weld/scripts/shell_rep.py` | 四边形焊缝：`OVERLAP-SHELL` 出共节点 CQUAD4，统计重划与改属性副作用并列出失败焊缝 |
+| `skills/biw-stiffness-header/` | 刚度/模态工况头文件 Skill：VTD-DS-071 扭转 / 弯曲 / 模态三工况（不依赖 ANSA） |
+| `skills/biw-stiffness-header/scripts/scan_rbe2.py` | 扫 RBE2 主节点，按轮罩象限取 z 最高者，出俯视图供人工确认 |
+| `skills/biw-stiffness-header/scripts/build_cases.py` | 三工况 × 两格式（optistruct/nastran）× 两输出（header/deck）；撞号工况卡主动报出 |
 | `skills/biw-thickness-sensitivity/` | 料厚灵敏度 Skill：OptiStruct SOL 200 DSA → `.sens/.slk` 排序 + 报告（不依赖 ANSA） |
 | `skills/biw-thickness-sensitivity/scripts/build_dsa_deck.py` | 生成 DSA deck 并自检：模型自带工况卡剔除、`DEQATN` 列位、扭矩由载荷坐标求和 |
 | `skills/biw-thickness-sensitivity/scripts/parse_sens.py` | `.sens` → CSV：响应名按 `.slk` + config 推断、单位换算、符号归一、读回基线 K0 |

@@ -13,7 +13,7 @@ Protocol (IAP)**: scripts run inside the ANSA process against the real database.
 |---|---|
 | Version | dated; see [CHANGELOG](CHANGELOG.md) |
 | Tested on | Windows 10, ANSA 24.1.2 (23.0.0+ claimed, unverified per release) |
-| Size | 22 MCP tools · 4 agent skills · offline test suites |
+| Size | 22 MCP tools · 8 agent skills · offline test suites |
 | Licence | MIT |
 
 ## What it does
@@ -105,14 +105,18 @@ index, so point `ANSA_API_INDEX` at a clone or run `tools/build_api_index.py`.
 | GUI | `ansa_screenshot` `ansa_gui_state` `ansa_gui_menu` |
 | Docs | `ansa_api_search` |
 
-## The 4 skills
+## The 8 skills
 
 | Skill | Input → output |
 |---|---|
-| `ansa-midsurface-mesh` | thin-walled CAD → mid-surface → shell mesh at target size; measured gauge written to PSHELL; batch, resume, second-pass rescue, export gate |
+| `ansa-midsurface-mesh` | thin-walled CAD → mid-surface → shell mesh at target size; measured gauge written to PSHELL; batch, resume, second-pass rescue, export gate, volume gate |
 | `ansa-bolt-connection` | bolt solids → axis → 2×RBE2 + CBAR (PBARL ROD), ring completeness checked by angle gap |
 | `ansa-seam-weld` | weld beads → centreline → seam line → 4 representations, with post-fixes for the DIM1 and MAT1 the exporter drops |
 | `ansa-bushing-connection` | rubber parts → axis → 2×RBE2 + CBUSH/PBUSH, K1..K6 from the bushing formula, zero-length or real-span |
+| `ansa-spot-weld` | weld nuggets → layer count measured on the mesh → ACM (CHEXA + RBE3), grouped into 2T/3T/4T/5T |
+| `ansa-adhesive-connection` | adhesive bodies → both plates → hexa + RBE3 at shell gap, grouped by adhesive type |
+| `biw-stiffness-header` | BIW bulk deck → torsion / bending / modal case-control headers per VTD-DS-071, RBE2 seat picking with a top-view SVG for confirmation (no ANSA) |
+| `biw-thickness-sensitivity` | OptiStruct SOL 200 DSA deck → `.sens` ranking, +10 % / −10 % scenarios, Markdown report (no ANSA) |
 
 Each skill ships `SKILL.md` (triggers, workflow, pitfalls) and `scripts/` you can
 `exec` directly — the MCP server is optional for them.

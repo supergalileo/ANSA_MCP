@@ -92,6 +92,7 @@ jobs:
           python skills/ansa-spot-weld/tests/test_spot_build_glue.py
           python skills/ansa-adhesive-connection/tests/test_adh_audit.py
           python skills/ansa-adhesive-connection/tests/test_adh_verify.py
+          python skills/biw-stiffness-header/tests/test_build_cases.py
           python skills/biw-thickness-sensitivity/tests/test_build_deck.py
 
       - name: doctor reports "no ANSA" cleanly on a bare runner

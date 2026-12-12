@@ -2,8 +2,57 @@
 
 按时间倒序。每条只写「改了什么、为什么」，不写「优化了体验」这类空话。
 
-**当前版本：2026-12-11**。版本号就是日期，以本文件最上面的一节为准；
+**当前版本：2026-12-12**。版本号就是日期，以本文件最上面的一节为准；
 README / USAGE 不再各自写版本号，改动到这里就同步。
+
+## 2026-12-12
+
+### 新增：第八个技能 `biw-stiffness-header`（VTD-DS-071 刚度 / 模态工况头文件）
+
+`supergalileo/biw-skills` 仓库并入本仓库。那个仓库里只有两个技能，`biw-thickness-sensitivity`
+与这里 12-10 收的那份**逐字节相同**（`diff -rq` 零差异），所以真正新增的只有这个：
+
+| 文件 | 作用 |
+|---|---|
+| `scripts/scan_rbe2.py` | 扫全部 RBE2 主节点 → 按轮罩窗口分四象限取 z 最高者 → 出俯视图 SVG，四个候选圈出来标节点号 |
+| `scripts/build_cases.py` | 三工况（扭转 / 弯曲 / 模态）× 两格式（optistruct / nastran）× 两输出（header 片段 / 完整 deck） |
+| `references/vtd-ds-071.md` | 规范要点：三条分支差异、式 (1)–(12)、取值点规则、求解设置 |
+| `SKILL.md` | 第 0 步"必须确认 4 个 RBE2 座点"是硬门禁——抓错点算出来的刚度看着合理却全错 |
+
+`biw-skills` 那个仓库可以归档了：内容已全部在这里，且带离线测试。
+
+### 修：并入时抓出七处，一处是同类 bug 第二次出现
+
+| # | 文件 | 问题 | 后果 | 修法 |
+|---|---|---|---|---|
+| 1 | `build_cases.py` | `key = line[:8]` 取 `"BEGIN BULK"` 得到 `"BEGIN BU"`，和 `"BEGIN"` 比**永远不等** → 有工况段的模型被当裸 bulk | 生成的新 deck 里有两份 `BEGIN BULK`，`ERROR #2452`，一个单元都没算；模型自带的 `SOL/CEND/SUBCASE` 也被抄进去 | 改判 `line.upper().lstrip().startswith("BEGIN BULK")`；自带工况段丢弃并打印行数 |
+| 2 | `build_cases.py` | 模型 bulk 里残留的 `SPC1 1` / `FORCE 2` 会和生成的**同号** | Nastran 对同号 `SPC1` 是**并集不报错**，边界悄悄多出一组约束，结果看着对却错 | 新增 `find_card_collisions()`：命中的卡打到控制台，同时写进 `cases_summary.json` 的 `card_collisions` |
+| 3 | `assets/config.example.json` | `"model"` 写的是本机桌面路径 | 换机器直接跑不起来，且违反「文档不写机器路径」 | 换成 `<case>/BIW.nas`（`test_no_abs_paths` 照样过） |
+| 4 | `build_cases.py` | `main()` 里 `if ... bending_auto_load ...: box = None; grids_load = None` 两个变量后面没人用 | 死代码，看不出是漏了逻辑还是删剩的 | 删掉 |
+| 5 | `scan_rbe2.py` | 打印 `"%d 张 RBE2，%d 个主节点" % (len(spiders), len(spiders))` | 两个数永远相等；两张卡共用一个主节点时卡数就被少报 | `read_rbe2` 同时返回卡数，改签名 |
+| 6 | `scan_rbe2.py` | 注释写"每 6 个取 1"，代码画的是全部点 | 注释与实现不符，后人会照着注释去"修" | 注释改成实情（主节点两千量级，抽稀会漏塔顶点） |
+| 7 | `scan_rbe2.py` | `open(path, "w").write(...)` 不关文件 | Windows 上句柄未释放，紧随其后读同一文件偶发空 | 改 `with open(...)` |
+
+第 1 条值得单独记：12-10 收 `biw-thickness-sensitivity` 时，同一个坑以「模型整段抄进 bulk」的形式
+出现过一次，当时的修法是"只取 BEGIN BULK 之后的段"。这次换到兄弟技能里，同一个 `BEGIN BULK`
+判定用了另一种写法，又挂了一次——**卡名占 8 列的定列格式**是根源，不是哪一处的笔误。
+
+### 新增：离线测试 72 checks
+
+`skills/biw-stiffness-header/tests/test_build_cases.py`，不启动求解器、不占 license。钉住的是：
+
+- `F = 2.0e6 / b` 用的是前减左右 **y 距**（1200 mm → 1666.7 N），力值按数字断言，不只比卡片格式；
+- `EIGRL` 字段序 `SID, V1, V2, ND`，且 ND 是整数（写成实数 `ERROR #1000`）；
+- 裸 bulk（无 `BEGIN BULK`/`ENDDATA`）与带工况段两种输入，后者**必须**只有一份 `BEGIN BULK`；
+- `--emit header` 不含模型 bulk，`--emit deck` 含；nastran/optistruct 的输出卡与 PARAM 数量差异；
+- 座点号不存在时退出码非 0；
+- `scan_rbe2`：续行从节点计数、四象限取 z 最高、`|y|<150` 前后中点、SVG 是合法 XML 且标出了节点号。
+
+### 顺带
+
+- `README.md` / `README.en.md` / `USAGE.md` / `HANDOFF.md` / `tests/README.md` 的技能数统一到八个
+  （en 那份原来还写着 4 个，USAGE 写着六个），CI 加上新测试。
+- `tools/sync_skills.py` 是 glob 的，第八个技能自动进同步范围，无需改代码。
 
 ## 2026-12-11
 

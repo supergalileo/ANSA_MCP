@@ -1,0 +1,24 @@
+{
+  "model": "<case>/BIW.nas",
+  "seats": {
+    "F_L": 1461148,
+    "F_R": 1461227,
+    "R_L": 1461082,
+    "R_R": 1461081
+  },
+  "torsion": {
+    "front_mid": 1461111
+  },
+  "torsion_moment_Nm": 2000.0,
+  "bending_total_N": 3000.0,
+  "bending_auto_load": true,
+  "bending_load_nodes": {
+    "L": {},
+    "R": {}
+  },
+  "bending_auto_rbe2": true,
+  "mode_count": 10,
+  "mode_fmax": 60.0,
+  "constrain_mode": false,
+  "outdir": "out/cases"
+}

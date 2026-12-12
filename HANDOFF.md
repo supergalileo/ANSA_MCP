@@ -8,18 +8,19 @@
 | 项 | 值 |
 |---|---|
 | 最新提交 | `git log -1` 为准；推送后 CI 四个 job 应为绿（红叉只出现在 12-05 中午 mcp 2.x 兼容那几次尝试） |
-| 技能 | 七个：中面网格 / 螺栓 / 焊缝 / 焊点 ACM / 胶粘 adhesive / 衬套 / **料厚灵敏度 DSA**（唯一不吃 ANSA 的那个） |
+| 技能 | 八个：中面网格 / 螺栓 / 焊缝 / 焊点 ACM / 胶粘 adhesive / 衬套 / **刚度·模态工况头文件 VTD-DS-071** / **料厚灵敏度 DSA**（后两个不吃 ANSA） |
 | 今天做完（12-07） | 修完 6.0 的四项：拆分多实例丢几何、`seam_final` 不导出 deck、遮蔽无自检（新增 `tools/check_shadowing.py` + CI）、`parallel_batch --reset`。拆分修复经 ANSA 24.1.2 实测（双位置文件 2 PSHELL / 12 面 / bbox 160 mm）。**第二轮全量审查又修六处**：`ANSA_HOME` 自动发现（连同 doctor 扫盘 + 认配置）、导出/保存回读字节数、`ansa_shutdown` 从未优雅退出（`session` 未注入）、`ansa_open` 对 CAD/`.ansa` 的 `merge` 假承诺（实为整库替换，现需 `confirm`）、空模型 `verify` 报 `pass`、ANSA 崩溃只说「连不上」。**第三轮（12-08）**：`attach` 连错端口会掐掉在用的会话、自动启动无提示、`get_entity_values` 查不到就抛 traceback（改完还返回过空结果）、`mesh` 空操作报 ok、docstring 的 `NODE` 应为 `GRID` |
 | 上一次实测工作区 | `<workdir>/hm/BIW_run_20261205/`（BIW 553）、`<workdir>/hm/class5_run_20261206/`（副车架，含 README）—— 本机已清，需要时重新生成 |
 | 12-09 补 | 体积门（`volume_geom.py` / `volume_check.py` / `make_summary.py --geom`）、`--target` 目标尺寸参数、连接侧四处修复；本机 `~/.workbuddy/skills/` 的三个 skill 已整体换成仓库 HEAD，**别再用绝对路径 exec 旧副本**（见 §7） |
 | 12-10 补 | 第七个技能 `biw-thickness-sensitivity` 继承进仓库并修掉 11 个缺陷（最狠的是把模型整段抄进 bulk → `#2452`，以及"每侧两个加载点"时扭矩算一半）。class5 静力 13 s / DSA 18 s / K=45 239 N·m/deg（dK/dt 与有限差分差 1.2 %）；Model3 34.5 min / K=10 111 N·m/deg / Top5 +5.38 %。新增 `tests/test_build_deck.py`（63 checks），`test_no_abs_paths` 改为先剥 URL |
+| 12-12 补 | `supergalileo/biw-skills` 并入：第八个技能 `biw-stiffness-header`（VTD-DS-071 扭转/弯曲/模态三工况，`scan_rbe2.py` + `build_cases.py`）。并入时**同类 bug 又中了一次**：`line[:8]` 取 `BEGIN BULK` 得 `"BEGIN BU"`，跟 `"BEGIN"` 比永远不等，带工况段的模型会被当裸 bulk → 新 deck 两份 `BEGIN BULK`。另补撞号检测（同号 `SPC1` 在 Nastran 是并集不报错）、死代码、RBE2 计数。新增 `skills/biw-stiffness-header/tests/test_build_cases.py`（72 checks） |
 | 下一步 | 6.1 的**包边**（`Hemming_Type`，接口与缝焊同源但未验证）；class5 若要用仓库版 `split_step` 重跑，注意它把 N 个实例放进**同一个 STEP**（补 SRR），和 12-08 临时方案「每实例一个 .stp」输入格式不同 |
 
 ## 1. 先读三个文件
 
 | 顺序 | 文件 | 为什么 |
 |---|---|---|
-| 1 | `README.md` | 项目是什么、22 个工具、6 个 skill、已知限制 |
+| 1 | `README.md` | 项目是什么、22 个工具、8 个 skill、已知限制 |
 | 2 | `CHANGELOG.md` 顶部 3 节 | 最近改了什么、为什么，含负结果 |
 | 3 | `tests/README.md` | 哪些测试能随手跑、哪些要占 license |
 
@@ -58,6 +59,8 @@ python skills/ansa-spot-weld/tests/test_spot_verify.py
 python skills/ansa-spot-weld/tests/test_spot_build_glue.py       # 21
 python skills/ansa-adhesive-connection/tests/test_adh_audit.py    # 13
 python skills/ansa-adhesive-connection/tests/test_adh_verify.py   # 5
+python skills/biw-stiffness-header/tests/test_build_cases.py      # 72, VTD-DS-071 三工况
+python skills/biw-thickness-sensitivity/tests/test_build_deck.py  # 63, DSA deck/parse
 ```
 
 全部应为 0 退出。CI（`.github/workflows/offline-tests.yml`）跑同一组，矩阵是
@@ -73,8 +76,9 @@ ansa_iap.py            IAP 协议层（官方参考实现有 3 个 bug，这里�
 ansa_ledger.py         operation_id 幂等台账（success/pending/unknown/partial/failed）
 ansa_checks.py         快照 / 差异 / 结构自检的注入脚本
 ansa_doctor.py         安装诊断：找 ANSA、校验 mcp.json、打印可粘贴片段
-skills/                七个技能；ansa-midsurface-mesh 最大，焊点/胶粘是 12-05 新增，
-                       料厚灵敏度（biw-thickness-sensitivity）12-10 新增且不依赖 ANSA
+skills/                八个技能；ansa-midsurface-mesh 最大，焊点/胶粘是 12-05 新增，
+                       biw-thickness-sensitivity（12-10）与 biw-stiffness-header（12-12）
+                       纯求解器侧，不依赖 ANSA
   └─ scripts/nas_checks.py       导出后自证（读 .nas 回来判门禁）
   └─ scripts/material_binding.py  项目材料写入 MAT1 并回读
   └─ scripts/delivery_io.py       staging → 原子发布；失败件进 _failed/

@@ -20,8 +20,10 @@
 | `ansa-seam-weld` | 焊道管 → seam line → **RBE2 / CBAR / 实体 CHEXA+RBE3 / 四边形共节点** 四种表示 | 点焊、胶接、包边（尚未做） |
 | `ansa-spot-weld` | 焊点库 → 每点实测层数（2T/3T/4T/5T）→ **ACM：CHEXA + RBE3**，建不出的点 RBE2 兜底 | 胶接、包边 |
 | `ansa-adhesive-connection` | 胶带面 → 两侧选板 → **adhesive：CHEXA + RBE3**，胶厚 = shell gap，按胶型（结构胶/胶块/隔震胶）分 part | 胶的失效/内聚单元 |
+| `biw-stiffness-header` | 白车身 bulk deck → VTD-DS-071 扭转 / 弯曲 / 模态三工况头文件（optistruct/nastran 两种格式），RBE2 座点自动抓取 + 俯视图确认 | 刚度值计算与评价（按规范 §4.1 自己做） |
+| `biw-thickness-sensitivity` | OptiStruct SOL 200 DSA → `.sens` 排序、+10 %/−10 % 方案、Markdown 报告 | 不与 ANSA 交互（纯求解器侧） |
 
-六个技能各自带 `SKILL.md`（触发词、流程、坑表）和 `scripts/`（可直接 `exec` 的脚本），
+八个技能各自带 `SKILL.md`（触发词、流程、坑表）和 `scripts/`（可直接 `exec` 的脚本），
 细节看技能目录，本文只讲怎么装、怎么验、怎么排错。
 
 ---
@@ -132,7 +134,7 @@ python tools\build_api_index.py
 
 ## 3. 装 Skill
 
-一条命令把六个技能同步到 agent 的 skill 目录（不指定就用 WorkBuddy 的技能目录）：
+一条命令把八个技能同步到 agent 的 skill 目录（不指定就用 WorkBuddy 的技能目录）：
 
 ```bat
 python tools\sync_skills.py              :: 复制 + 清理仓库里已删除的旧文件
@@ -151,10 +153,12 @@ python tools\sync_skills.py --install-hook   :: 装 pre-push 钩子，推送前�
 | 焊点 | `skills\ansa-spot-weld\` |
 | 胶粘 | `skills\ansa-adhesive-connection\` |
 | 衬套 | `skills\ansa-bushing-connection\` |
+| 刚度/模态工况头文件 | `skills\biw-stiffness-header\` |
+| 料厚灵敏度 | `skills\biw-thickness-sensitivity\` |
 
 **别手工复制。** 12-08 的 class5 全链路跑在 `~/.workbuddy/skills/` 的旧快照上
 （seam-weld 停在 11-21、midsurface 停在 12-05），把仓库 12-07 已修的两个 bug
-重新发现了一遍，白丢一天。`sync_skills.py` 只碰这六个目录，其他技能不动；
+重新发现了一遍，白丢一天。`sync_skills.py` 只碰这八个目录，其他技能不动；
 `--check` 可以随时确认安装副本与仓库是否一致。
 
 `SKILL.md` 的 `description` 会自动触发——说「抽中面划 5mm 网格」「建螺栓连接」「这几根焊缝连起来」「建一个衬套连接」时 agent 会加载对应技能。
@@ -421,6 +425,8 @@ python skills\ansa-seam-weld\tests\test_connection_fixes.py         # 连接侧 
 python skills\ansa-bolt-connection\tests\test_bolt_files.py          # 螺栓输入 4 项
 python skills\ansa-spot-weld\tests\test_spot_audit.py
 python skills\ansa-adhesive-connection\tests\test_adh_audit.py
+python skills\biw-stiffness-header\tests\test_build_cases.py     # VTD-DS-071 三工况 72 项
+python skills\biw-thickness-sensitivity\tests\test_build_deck.py # DSA deck/parse 63 项
 ```
 
 `volume_geom.run()` 需要真 ANSA；只有它的 `shell_volume()` 用 fake 实体离线测过。
