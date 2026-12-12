@@ -1,34 +1,78 @@
-# ANSA MCP + Agent Skills
+# CAEWeave
+
+**AI-Powered CAE Workflow Automation** ｜ 智能 CAE 工作流自动化工具集
+
+> Connect Tools. Automate Workflows. Verify Engineering.
 
 中文 · [English](README.en.md)
 
-用 MCP 客户端（WorkBuddy / Claude Code / Cursor / Codex）直接驱动 **BETA CAE ANSA** 干活：
-查模型、划网格、抽中面、赋厚度、截图、导出求解器文件、执行任意 ANSA Python。
+面向**汽车结构仿真**的 AI 驱动 CAE 自动化平台。把前处理里那些「重复、但有明确判据」的动作
+——拆件与分类、抽中面、划网格、建螺栓/焊缝/焊点/胶粘/衬套、出刚度与模态工况、查模型到底改了什么——
+变成 AI Agent 能直接调用的工具与技能：给一句任务描述，Agent 调 MCP 工具或跑技能脚本完成，
+并在结束前**自证**结果（读回模型、比对快照、过 deck 门禁），而不是只回一句「已完成」。
 
-附带八个可复用的 Agent Skill：**抽中面划壳网格**、**螺栓连接**、**焊缝连接（刚接/弹性杆/实体/四边形四种表示）**、**焊点连接（ACM：六面体 + RBE3，按层数 2T/3T/4T/5T 分组）**、**胶粘连接（adhesive：六面体 + RBE3，胶厚按 shell gap，按胶型分组）**、**橡胶衬套连接（零长度 / 真实长度 CBUSH）**、
-**白车身刚度/模态工况头文件（VTD-DS-071：扭转 / 弯曲 / 模态三工况，含 RBE2 座点自动抓取与俯视图确认）**、
-**钣金料厚灵敏度（OptiStruct SOL 200 原生 DSA → .sens/.slk 排序 + 报告）**，
-以及一组模型状态工具（**快照 / 差异 / 结构自检**），用来回答「这一步到底改了什么、模型还完整吗」。
-
-> **English summary.** An MCP server that drives a live BETA CAE ANSA session over the
-> official Inter ANSA Protocol, plus reusable agent skills for mid-surface meshing,
-> bolted joints, seam welds, spot welds (ACM: hexa + RBE3), adhesive bonds
-> (adhesive: hexa + RBE3, thickness follows the shell gap), rubber bushings
-> (CBUSH), and sheet-thickness sensitivity analysis (OptiStruct SOL 200 native
-> DSA → `.sens`/`.slk` ranking + report). The server adds idempotent write operations (`operation_id`),
-> an explicit `OUTCOME_UNKNOWN` state for lost responses, and layered evidence so a
-> caller can tell "the API returned" apart from "the model actually changed".
-> ANSA 24.1.2 (23.0.0+), Windows, MIT.
+当前执行平台是 **BETA CAE ANSA**（走官方 IAP 远程控制协议，不是模拟鼠标）；
+架构按「连接器 + 技能」分层，为接入其它前处理软件与求解器留了位置，见下文 [技术架构](#技术架构)。
 
 **当前版本**：以 [CHANGELOG.md](CHANGELOG.md) 顶部一节为准（版本号即日期，本文不再另写）。
 实测环境 ANSA 24.1.2；随包的 API 索引取自 23.1.1 安装目录（5 689 条函数），
 装的是别的版本就用 `tools/build_api_index.py` 重建，见 [USAGE.md](USAGE.md) 第 9 节。
-最近三版：2026-12-10 新增 `biw-thickness-sensitivity`（OptiStruct DSA 料厚灵敏度，
-**不需要 ANSA**，用 OptiStruct 求解）；2026-12-05 新增 `ansa-spot-weld`（焊点 ACM，
-层数由 ANSA 投影实测）与 `ansa-adhesive-connection`（胶粘 adhesive，胶厚按 shell gap）；
-2026-11-28 新增 `ansa-bushing-connection`（CBUSH/PBUSH 橡胶衬套）。
+最近三版：2026-12-12 品牌升级为 CAEWeave 并并入 `biw-stiffness-header`（VTD-DS-071 三工况）；
+2026-12-10 新增 `biw-thickness-sensitivity`（OptiStruct DSA 料厚灵敏度，**不需要 ANSA**，
+用 OptiStruct 求解）；2026-12-05 新增 `ansa-spot-weld`（焊点 ACM，层数由 ANSA 投影实测）
+与 `ansa-adhesive-connection`（胶粘 adhesive，胶厚按 shell gap）。
 
 ---
+
+## 核心能力
+
+| # | 能力 | 现状 | 具体是什么 |
+|---|---|---|---|
+| 1 | **AI 与 CAE 软件集成** | 已实现（ANSA） | 22 个 MCP 工具 + 8 个 Agent Skill。Agent 读懂任务后调工具，工具在 ANSA 进程内执行真实 Python，拿到的是数据库对象，不是截图识别 |
+| 2 | **CAE 前处理自动化** | 已实现 | 装配 STEP 拆单件与分类、中面抽取（含二遍救援）、壳网格（`.ansa_mpar` + `.ansa_qual` 驱动）、螺栓（2 RBE2 + CBAR）、焊缝（RBE2 / CBAR / 实体 CHEXA+RBE3 / 四边形共节点四种表示）、焊点 ACM（按 2T/3T/4T/5T 分层）、胶粘 adhesive（胶厚按 shell gap）、橡胶衬套 CBUSH |
+| 3 | **工程工作流自动化** | 已实现 | 目录批量（`_progress.jsonl` 断点续跑、分块、多进程并行）、单件全流程串成一条命令、跑完出四张交付表与质检门、失败件进 `_failed/` 不污染交付 |
+| 4 | **模型质量检查与验证** | 已实现 | 模型快照 / 快照差异 / 结构自检；导出后把 `.nas` 读回来核对（`nas_checks.py`）；连接 deck 门禁（PSOLID→MAT1 闭环、自由节点、砖厚分布）；写操作幂等台账（`operation_id`）区分「API 返回了」和「模型真的变了」 |
+| 5 | **仿真分析辅助** | 已实现（工况文件 + DSA） | VTD-DS-071 扭转 / 弯曲 / 模态三工况头文件（optistruct / nastran 两格式，RBE2 座点自动抓取 + 俯视图确认）；OptiStruct SOL 200 原生 DSA 料厚灵敏度 → `.sens` 排序、加厚/减薄方案、Markdown 报告 |
+| 6 | **可扩展的软件连接架构** | 架构已就位，接入待做 | Connector 与 Skill 分层，连接器之间互不依赖；HyperMesh、其它前处理与求解器的接入是 [Roadmap](#roadmap--planned)，**目前没有代码** |
+
+## 技术架构
+
+```
+AI Agent（WorkBuddy / Claude Code / Cursor / Codex）
+      │  MCP（stdio）
+      ▼
+┌──────────────────────── CAEWeave ────────────────────────┐
+│  Connector 层   ANSA MCP  ← 当前的第一个连接器            │
+│                 ansa_mcp_server.py · 22 tools · 幂等台账  │
+│                 ansa_iap.py（IAP 线协议，重写官方实现）    │
+│  Skill 层       8 个 Agent Skill：SKILL.md + 可 exec 脚本 │
+│                 技能不依赖 MCP，直接在 ANSA 内跑也能用     │
+│  验证层         ansa_checks（快照/差异/自检）              │
+│                 各技能的 deck 门禁与导出后读回             │
+└──────────────────────────────────────────────────────────┘
+      │  IAP：TCP 127.0.0.1:<port>
+      ▼
+BETA CAE ANSA 进程（-listenport 启动，脚本在进程内执行）
+      │
+      ▼
+ansa.base / ansa.mesh / … → 真实 ANSA 数据库
+```
+
+**ANSA MCP 没有消失，它就是 CAEWeave 的 ANSA 连接器。** 品牌升级只改文档与元数据：
+22 个 MCP 工具名、技能目录名、`mcp.json` 里的 `ansa` 条目、环境变量
+（`ANSA_MCP_TIMEOUT` / `ANSA_MCP_RESULT_LIMIT` / `ANSA_MCP_WORKSPACE`）、
+命令行 `ansa-mcp` / `ansa-mcp-doctor` 全部照旧可用（另加 `caeweave` 别名，见 [USAGE.md](USAGE.md) §2.5）。
+
+### Roadmap / Planned
+
+明确区分「已经跑过的」和「打算做的」——下面这些**还没有实现**，不要当现有功能用：
+
+| 项 | 状态 | 说明 |
+|---|---|---|
+| HyperMesh 连接器 | Planned | 未实现、无代码。接入时按 Connector 层同一约定做（独立进程 + 协议 + 幂等台账），与 ANSA 连接器并列 |
+| Abaqus / ANSYS 求解调用 | Planned | 未实现。当前对求解器的**唯一**自动化是 OptiStruct（料厚灵敏度用 SOL 200 DSA），通过 `optistruct.bat` 提交并解析 `.sens`，不是通用求解封装 |
+| Nastran 求解执行 | Planned | 目前只生成 Nastran 格式的工况文件（`.bdf`），不负责提交求解 |
+| 几何前处理（CAD 修复 / 包边） | 部分 | 拆分与分类已实现；包边（`Hemming_Type`）未做，见 [HANDOFF.md](HANDOFF.md) 待办 |
 
 ## 目录
 
@@ -39,7 +83,7 @@
 | `ansa_checks.py` | 快照/差异/自检三项检查的注入代码 |
 | `ansa_iap.py` | IAP 协议实现（重写了官方参考实现） |
 | `ansa_ledger.py` | 写操作幂等台账 |
-| `tests/` | 分层测试（7 个文件，3 个离线零依赖），见 [tests/README.md](tests/README.md) |
+| `tests/` | 分层测试（12 个文件；除 2 个要真 ANSA 的，其余离线可跑），见 [tests/README.md](tests/README.md) |
 | `docs/` | 设计调研与实测记录（如 [连接建模 API 调研](docs/connectivity_api_survey_2026-11-10.md)） |
 | `tools/switch_ansa.py` | 列出本机 ANSA 安装并切换 MCP 配置里的 `ANSA_HOME` |
 | `tools/build_api_index.py` | 从 ANSA 自带 Sphinx 文档生成 `ansa_api_search` 索引 |
@@ -89,7 +133,10 @@
 
 接手这个仓库、或在新会话里继续开发，先读 [HANDOFF.md](HANDOFF.md)：当前状态、硬约定、未验证项、待办与踩过的坑。
 
-## 工作原理
+## 工作原理（ANSA 连接器）
+
+这一节说的是 CAEWeave 的 **ANSA 连接器**怎么工作。其它连接器（HyperMesh 等）尚未实现，
+接入时沿用同一套约定：独立进程、真实协议、幂等写操作、可自证结果。
 
 ```
 MCP 客户端 (stdio)

@@ -1,11 +1,12 @@
-# 使用文档 · ANSA MCP + Skills
+# 使用文档 · CAEWeave
 
-一套让 AI 直接操作 ANSA 的工具：**MCP 服务**负责能动手（22 个工具），**Skill** 负责知道怎么动（四个领域工作流）。
+CAEWeave（智能 CAE 工作流自动化工具集 / AI-Powered CAE Workflow Automation）的操作手册。
+**MCP 服务**负责能动手（22 个工具，即 ANSA 连接器 "ANSA MCP"），**Skill** 负责知道怎么动（八个领域工作流）。
 两者可以分开用，一起装才是完整链路。
 
 - 适用：Windows + BETA CAE ANSA（实测 24.1.2，23.x 需自行复核）
 - 许可：MIT
-- 内容：`ansa_mcp_server.py` + 22 个 MCP 工具 + 4 个 Agent Skill + 一批可离线运行的脚本
+- 内容：`ansa_mcp_server.py`（ANSA 连接器）+ 22 个 MCP 工具 + 8 个 Agent Skill + 一批可离线运行的脚本
 
 ---
 
@@ -112,14 +113,16 @@ python tools\switch_ansa.py 2          # 或按列表里的序号
 
 ```bash
 pip install .                       # 在 clone 目录里
-ansa-mcp-doctor                    # 控制台脚本
-ansa-mcp                           # 启动 stdio 服务
+caeweave-doctor                    # 控制台脚本（= ansa-mcp-doctor，两个名字都在）
+caeweave                           # 启动 stdio 服务（= ansa-mcp）
 ```
+
+`ansa-mcp` / `ansa-mcp-doctor` 是**兼容别名**，老配置和脚本不用改。
 
 或直接从 Git 跑（不落地安装）：
 
 ```bash
-uvx --from git+https://github.com/supergalileo/ANSA_MCP ansa-mcp-doctor
+uvx --from git+https://github.com/supergalileo/ANSA_MCP caeweave-doctor
 ```
 
 包安装只带 Python 模块，**不带 6 MB 的 API 索引**（`tools/ansa_api_index.json`），
@@ -215,7 +218,9 @@ python tools\sync_skills.py --install-hook   :: 装 pre-push 钩子，推送前�
 
 ---
 
-## 5. 五个技能的最短路径
+## 5. 常用技能的最短路径
+
+下面五条是最常跑的前处理链路；焊点/胶粘/刚度工况/料厚灵敏度四条见各自目录的 `SKILL.md`（触发词、字段、坑表都写在那）。
 
 ### 5.1 抽中面 + 划网格
 

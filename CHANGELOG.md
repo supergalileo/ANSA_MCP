@@ -2,10 +2,54 @@
 
 按时间倒序。每条只写「改了什么、为什么」，不写「优化了体验」这类空话。
 
+> **命名说明**：项目自 **2026-12-12** 起更名为 **CAEWeave**（智能 CAE 工作流自动化工具集 /
+> AI-Powered CAE Workflow Automation），**ANSA MCP** 转为其中「ANSA 连接器」的名字。
+> 本文件中 12-12 之前的条目保留当时的旧名，属历史记录，不回溯改写。
+
 **当前版本：2026-12-12**。版本号就是日期，以本文件最上面的一节为准；
 README / USAGE 不再各自写版本号，改动到这里就同步。
 
 ## 2026-12-12
+
+### 改名：项目品牌升级为 CAEWeave
+
+不是重构，是定位升级。项目从「一个 ANSA MCP 工具」改成「面向汽车结构仿真的 AI 驱动 CAE
+自动化平台」，因为能力早就不止驱动 ANSA 一家：有两个技能根本不碰 ANSA（吃求解器 deck），
+还有一套模型自证与工作流编排。
+
+| 项 | 旧 | 新 |
+|---|---|---|
+| 项目名 | ANSA_MCP | **CAEWeave** |
+| 英文副标题 | — | AI-Powered CAE Workflow Automation |
+| 中文名 | — | 智能 CAE 工作流自动化工具集 |
+| 理念 | — | Connect Tools. Automate Workflows. Verify Engineering. |
+| ANSA MCP 的角色 | 项目本身 | **CAEWeave 的 ANSA 连接器**（模块名、工具名、配置键不变） |
+
+**刻意没改的**（改了就破坏兼容，一律保持原样）：
+
+| 保留项 | 值 |
+|---|---|
+| MCP 服务模块 | `ansa_mcp_server.py`（不进包重命名，`py-modules` 原样） |
+| 22 个工具名 | `ansa_status` / `ansa_run_python` / … 全部不变 |
+| `mcp.json` 服务键 | `ansa` |
+| 环境变量 | `ANSA_MCP_TIMEOUT` / `ANSA_MCP_RESULT_LIMIT` / `ANSA_MCP_WORKSPACE` |
+| 状态文件 | `.ansa_mcp_state.json` / `.ansa_mcp_ledger.json` |
+| 技能目录 | `skills/ansa-*`、`skills/biw-*` 八个，一个没动 |
+| 控制台脚本 | `ansa-mcp` / `ansa-mcp-doctor` 保留为别名 |
+
+**改了的**：
+
+- `README.md` / `README.en.md` 首页重写：品牌块、定位、六项核心能力（逐条标「已实现 / 架构已就位 /
+  Planned」）、技术架构图（Connector 层 + Skill 层 + 验证层）、Roadmap 表。
+- `pyproject.toml`：`name = "caeweave"`、版本随日期到 `2026.12.12`、description/keywords 重写、
+  新增 `caeweave` / `caeweave-doctor` 两个 console script（`ansa-mcp*` 同时保留）。
+- `USAGE.md` 标题与首段、`HANDOFF.md` 头部命名说明、`README.en.md` 架构段。
+- `ansa_mcp_server.py` 顶部 docstring 加一段：本模块即 CAEWeave 的 ANSA 连接器，改名后
+  模块名与工具名保持不变——只有注释，无代码改动。
+
+**为什么 Roadmap 要单列**：HyperMesh 连接器、Abaqus/ANSYS 求解调用、Nastran 提交求解
+都**没有实现**。旧 README 从没承诺过，新文案里也不能暗示；所以单独一张表标 `Planned`，
+并写清「当前唯一的求解器自动化是 OptiStruct SOL 200 DSA」。
 
 ### 新增：第八个技能 `biw-stiffness-header`（VTD-DS-071 刚度 / 模态工况头文件）
 

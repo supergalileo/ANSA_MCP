@@ -1,13 +1,24 @@
-# ANSA MCP + Agent Skills
+# CAEWeave
 
-Drive a live **BETA CAE ANSA** session from an MCP client (WorkBuddy, Claude Code,
-Cursor, Codex): inspect a model, extract mid-surfaces, mesh, name properties,
-build bolted / welded / bushing joints, take screenshots, export solver decks.
+**AI-Powered CAE Workflow Automation**
 
-It is not a menu-clicking RPA. The server speaks ANSA's official **Inter ANSA
-Protocol (IAP)**: scripts run inside the ANSA process against the real database.
+> Connect Tools. Automate Workflows. Verify Engineering.
 
 [中文](README.md) · English
+
+An AI-driven CAE automation platform for automotive structural simulation. The parts
+of pre-processing that are repetitive yet have a clear pass/fail — part splitting,
+mid-surfacing, meshing, bolted / welded / spot / adhesive / bushing joints, stiffness
+and modal case setup, "what did this step actually change" — are packaged as tools and
+skills an AI agent can call: describe the task, the agent picks an MCP tool or runs a
+skill script, and the result is **verified** (read the deck back, diff a snapshot, pass
+the deck gates) instead of just reported as "done".
+
+The execution platform today is **BETA CAE ANSA**, over its official **Inter ANSA
+Protocol (IAP)** — scripts run inside the ANSA process against the real database, not
+menu-clicking RPA. The layering ("connectors + skills") leaves room for other
+pre-processors and solvers; see [Architecture](#architecture) and
+[Roadmap](#roadmap--planned).
 
 | | |
 |---|---|
@@ -18,37 +29,60 @@ Protocol (IAP)**: scripts run inside the ANSA process against the real database.
 
 ## What it does
 
-- **Model state** — `snapshot` / `diff` / `verify` answer "what changed, is the
-  model still sane" without trusting a return code.
-- **Batch prep** — mid-surface + shell mesh over hundreds of parts, with resume,
-  per-part exception lists, and a read-back gate on every exported deck.
-- **Joints** — bolt (2×RBE2 + CBAR), spot weld (ACM CHEXA + RBE3, per-layer),
-  seam weld (RBE2 / CBAR / CHEXA+RBE3 /
-  shared-node CQUAD4), adhesive (CHEXA + RBE3, thickness = shell gap),
-  rubber bushing (2×RBE2 + CBUSH/PBUSH).
-- **Escape hatch** — `ansa_run_python` runs arbitrary ANSA Python when no wrapper
-  exists yet.
+| # | Capability | Status | What it actually is |
+|---|---|---|---|
+| 1 | **AI ↔ CAE integration** | shipped (ANSA) | 22 MCP tools + 8 agent skills; the agent calls a tool, the tool runs real Python inside ANSA |
+| 2 | **Pre-processing automation** | shipped | STEP assembly split & classification, mid-surfacing (with a second rescue pass), shell meshing driven by `.ansa_mpar` / `.ansa_qual`, bolts (2×RBE2 + CBAR), seam welds (4 representations), spot welds (ACM, per layer 2T/3T/4T/5T), adhesive (thickness = shell gap), rubber bushings (CBUSH) |
+| 3 | **Workflow automation** | shipped | directory batch with `_progress.jsonl` resume, chunking, parallel workers, four delivery tables + quality gates, failed parts kept out of the delivery folder |
+| 4 | **Model QC & verification** | shipped | `snapshot` / `diff` / `verify`, exported `.nas` read back and checked, connection deck gates, idempotent write ledger that separates "the API returned" from "the model changed" |
+| 5 | **Analysis assistance** | shipped (cases + DSA) | VTD-DS-071 torsion / bending / modal case-control headers in two formats; OptiStruct SOL 200 native DSA thickness sensitivity → `.sens` ranking and a Markdown report |
+| 6 | **Extensible connector architecture** | layering in place, integrations pending | connectors and skills are independent; HyperMesh, other pre-processors and solvers are [Roadmap](#roadmap--planned), **no code yet** |
 
 ## Architecture
 
 ```
-MCP client (stdio)
-      │
+AI agent (WorkBuddy / Claude Code / Cursor / Codex)
+      │  MCP (stdio)
       ▼
-ansa_mcp_server.py ── FastMCP · 22 tools · idempotency ledger
-      │
-      │ TCP 127.0.0.1:<port>, IAP wire protocol
+┌──────────────────────── CAEWeave ────────────────────────┐
+│  Connector layer   ANSA MCP  ← the first connector       │
+│                    ansa_mcp_server.py · 22 tools · ledger│
+│                    ansa_iap.py (IAP wire protocol)        │
+│  Skill layer       8 agent skills: SKILL.md + scripts    │
+│                    usable without MCP, exec'd inside ANSA│
+│  Verification      ansa_checks (snapshot/diff/verify)    │
+│                    deck gates + read-back in each skill  │
+└──────────────────────────────────────────────────────────┘
+      │  IAP: TCP 127.0.0.1:<port>
       ▼
-ANSA process (started with -listenport)
+BETA CAE ANSA process (started with -listenport)
       │  executes the script inside its own process
       ▼
 ansa.base / ansa.mesh / … → the real ANSA database
 ```
 
+**ANSA MCP has not gone away — it is CAEWeave's ANSA connector.** The rebrand touches
+documentation and metadata only: all 22 tool names, skill directory names, the `ansa`
+entry in `mcp.json`, the environment variables (`ANSA_MCP_TIMEOUT`,
+`ANSA_MCP_RESULT_LIMIT`, `ANSA_MCP_WORKSPACE`) and the `ansa-mcp` / `ansa-mcp-doctor`
+commands keep working as before (`caeweave` aliases added, see
+[USAGE.md](USAGE.md) §2.5).
+
 The official reference implementation in `<ANSA>/scripts/RemoteControl/` is not
 used: it reads `recv()` with the wrong length, references an undefined variable
 when decoding string TLVs, and has no handshake retry — which makes gui-mode
 launches fail with WinError 10054. `ansa_iap.py` is a rewrite.
+
+### Roadmap / Planned
+
+Explicitly separated from what has actually been run — none of this exists yet:
+
+| Item | Status | Note |
+|---|---|---|
+| HyperMesh connector | Planned | No code. When built it follows the same connector contract: separate process, wire protocol, idempotent writes, verifiable results |
+| Abaqus / ANSYS solver invocation | Planned | No code. The only solver automation today is OptiStruct (SOL 200 DSA for the thickness skill), submitted via `optistruct.bat` and parsed from `.sens` — not a general solver wrapper |
+| Nastran solve execution | Planned | Nastran decks (`.bdf`) are *generated* only; submission is not implemented |
+| Hemming (`Hemming_Type`) | Partly | Splitting/classification shipped; hemming not implemented — see [HANDOFF.md](HANDOFF.md) |
 
 ## Install (3 steps)
 
@@ -56,7 +90,7 @@ Requirements: Windows, ANSA installed, Python 3.10+.
 
 ```bash
 git clone https://github.com/supergalileo/ANSA_MCP
-cd ANSA_MCP
+cd ANSA_MCP      # the GitHub slug is unchanged for now; `git clone ... CAEWeave` names it as you like
 pip install -r requirements.txt      # mcp 1.x (FastMCP) and 2.x (MCPServer) both work
 ```
 

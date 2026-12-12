@@ -3,14 +3,15 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "ansa-mcp"
-version = "2026.12.5"
-description = "MCP server driving a live BETA CAE ANSA session over the official IAP protocol, plus agent skills for mid-surface meshing, joints and bushings."
+name = "caeweave"
+version = "2026.12.12"
+description = "AI-powered CAE workflow automation toolkit for automotive structural simulation: an MCP connector for BETA CAE ANSA plus agent skills for pre-processing, joints and analysis setup."
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
 authors = [{ name = "supergalileo" }]
-keywords = ["ANSA", "CAE", "FEA", "MCP", "Nastran", "body-in-white"]
+keywords = ["CAE", "pre-processing", "workflow-automation", "AI-agent", "MCP",
+            "ANSA", "FEA", "Nastran", "OptiStruct", "body-in-white"]
 classifiers = [
     "Environment :: Win32 (MS Windows)",
     "Intended Audience :: Manufacturing",
@@ -21,6 +22,10 @@ classifiers = [
 dependencies = ["mcp>=1.2.0"]  # 1.x FastMCP and 2.x MCPServer both work
 
 [project.scripts]
+# `caeweave*` are the branded names; `ansa-mcp*` stay as aliases so existing
+# installs and scripts keep working (the MCP server is the ANSA connector).
+caeweave = "ansa_mcp_server:main"
+caeweave-doctor = "ansa_doctor:main"
 ansa-mcp = "ansa_mcp_server:main"
 ansa-mcp-doctor = "ansa_doctor:main"
 

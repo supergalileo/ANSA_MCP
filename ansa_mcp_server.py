@@ -1,5 +1,11 @@
 """ANSA MCP server - drive BETA CAE ANSA from an MCP client.
 
+This module is the **ANSA connector of CAEWeave** (AI-powered CAE workflow
+automation). The project name changed on 2026-12-12; the module name, the 22
+tool names, the ``ANSA_MCP_*`` environment variables and the ``ansa-mcp``
+console script were deliberately kept, so existing ``mcp.json`` entries and
+scripts keep working. "ANSA MCP" is now the connector, not the whole project.
+
 Transport
 ---------
 MCP tools are served over stdio. The actual work happens inside a real ANSA
