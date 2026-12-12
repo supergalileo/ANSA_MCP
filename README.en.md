@@ -24,14 +24,14 @@ pre-processors and solvers; see [Architecture](#architecture) and
 |---|---|
 | Version | dated; see [CHANGELOG](CHANGELOG.md) |
 | Tested on | Windows 10, ANSA 24.1.2 (23.0.0+ claimed, unverified per release) |
-| Size | 22 MCP tools · 8 agent skills · offline test suites |
+| Size | 22 MCP tools · 10 agent skills · offline test suites |
 | Licence | MIT |
 
 ## What it does
 
 | # | Capability | Status | What it actually is |
 |---|---|---|---|
-| 1 | **AI ↔ CAE integration** | shipped (ANSA) | 22 MCP tools + 8 agent skills; the agent calls a tool, the tool runs real Python inside ANSA |
+| 1 | **AI ↔ CAE integration** | shipped (ANSA) | 22 MCP tools + 10 agent skills; the agent calls a tool, the tool runs real Python inside ANSA |
 | 2 | **Pre-processing automation** | shipped | STEP assembly split & classification, mid-surfacing (with a second rescue pass), shell meshing driven by `.ansa_mpar` / `.ansa_qual`, bolts (2×RBE2 + CBAR), seam welds (4 representations), spot welds (ACM, per layer 2T/3T/4T/5T), adhesive (thickness = shell gap), rubber bushings (CBUSH) |
 | 3 | **Workflow automation** | shipped | directory batch with `_progress.jsonl` resume, chunking, parallel workers, four delivery tables + quality gates, failed parts kept out of the delivery folder |
 | 4 | **Model QC & verification** | shipped | `snapshot` / `diff` / `verify`, exported `.nas` read back and checked, connection deck gates, idempotent write ledger that separates "the API returned" from "the model changed" |
@@ -48,8 +48,8 @@ AI agent (WorkBuddy / Claude Code / Cursor / Codex)
 │  Connector layer   ANSA MCP  ← the first connector       │
 │                    ansa_mcp_server.py · 22 tools · ledger│
 │                    ansa_iap.py (IAP wire protocol)        │
-│  Skill layer       8 agent skills: SKILL.md + scripts    │
-│                    usable without MCP, exec'd inside ANSA│
+│  Skill layer       10 agent skills: SKILL.md + scripts   │
+│                    four run on decks, no ANSA            │
 │  Verification      ansa_checks (snapshot/diff/verify)    │
 │                    deck gates + read-back in each skill  │
 └──────────────────────────────────────────────────────────┘
@@ -72,6 +72,19 @@ The official reference implementation in `<ANSA>/scripts/RemoteControl/` is not
 used: it reads `recv()` with the wrong length, references an undefined variable
 when decoding string TLVs, and has no handshake retry — which makes gui-mode
 launches fail with WinError 10054. `ansa_iap.py` is a rewrite.
+
+### The BIW stiffness chain
+
+| Stage | Skill | Answers | Output |
+|---|---|---|---|
+| G0 baseline | `biw-optimization-workflow` | what the convention is (torque / seats / measure points / K0) | `plan.json` |
+| G1 screen | `biw-thickness-sensitivity` | **which parts** are worth touching (ΔK%/kg) | `sens_rank.csv` |
+| G2 layout | `biw-overlay-topology` | **where on that part** to add material | `.dens` + thresholded area / added mass |
+| G3 verify | outside this repo | gain with a real patch, offset and spot welds | a re-solved deck |
+
+`plan.py` runs G0→G1→G2 and gates both hand-offs: the DSA baseline more than 1 % away
+from G0 stops the chain, and an unconverged G2 is reported as a candidate layout,
+never as a stiffness gain.
 
 ### Roadmap / Planned
 
@@ -140,7 +153,7 @@ index, so point `ANSA_API_INDEX` at a clone or run `tools/build_api_index.py`.
 | GUI | `ansa_screenshot` `ansa_gui_state` `ansa_gui_menu` |
 | Docs | `ansa_api_search` |
 
-## The 8 skills
+## The 10 skills
 
 | Skill | Input → output |
 |---|---|

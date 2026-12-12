@@ -17,10 +17,10 @@
 **当前版本**：以 [CHANGELOG.md](CHANGELOG.md) 顶部一节为准（版本号即日期，本文不再另写）。
 实测环境 ANSA 24.1.2；随包的 API 索引取自 23.1.1 安装目录（5 689 条函数），
 装的是别的版本就用 `tools/build_api_index.py` 重建，见 [USAGE.md](USAGE.md) 第 9 节。
-最近三版：2026-12-12 品牌升级为 CAEWeave 并并入 `biw-stiffness-header`（VTD-DS-071 三工况）；
-2026-12-10 新增 `biw-thickness-sensitivity`（OptiStruct DSA 料厚灵敏度，**不需要 ANSA**，
-用 OptiStruct 求解）；2026-12-05 新增 `ansa-spot-weld`（焊点 ACM，层数由 ANSA 投影实测）
-与 `ansa-adhesive-connection`（胶粘 adhesive，胶厚按 shell gap）。
+最近三版：2026-12-12 品牌升级为 CAEWeave；同一天新增 `biw-overlay-topology`（叠层壳拓扑优化）
+与 `biw-optimization-workflow`（把灵敏度与拓扑串成 G0→G1→G2 的编排层），并修掉 DSA 的多工况
+约束与符号猜测；2026-12-10 新增 `biw-thickness-sensitivity`（OptiStruct DSA，**不需要 ANSA**）；
+2026-12-05 新增 `ansa-spot-weld`（焊点 ACM）与 `ansa-adhesive-connection`（胶粘 adhesive）。
 
 ---
 
@@ -28,11 +28,11 @@
 
 | # | 能力 | 现状 | 具体是什么 |
 |---|---|---|---|
-| 1 | **AI 与 CAE 软件集成** | 已实现（ANSA） | 22 个 MCP 工具 + 8 个 Agent Skill。Agent 读懂任务后调工具，工具在 ANSA 进程内执行真实 Python，拿到的是数据库对象，不是截图识别 |
+| 1 | **AI 与 CAE 软件集成** | 已实现（ANSA） | 22 个 MCP 工具 + 10 个 Agent Skill。Agent 读懂任务后调工具，工具在 ANSA 进程内执行真实 Python，拿到的是数据库对象，不是截图识别 |
 | 2 | **CAE 前处理自动化** | 已实现 | 装配 STEP 拆单件与分类、中面抽取（含二遍救援）、壳网格（`.ansa_mpar` + `.ansa_qual` 驱动）、螺栓（2 RBE2 + CBAR）、焊缝（RBE2 / CBAR / 实体 CHEXA+RBE3 / 四边形共节点四种表示）、焊点 ACM（按 2T/3T/4T/5T 分层）、胶粘 adhesive（胶厚按 shell gap）、橡胶衬套 CBUSH |
 | 3 | **工程工作流自动化** | 已实现 | 目录批量（`_progress.jsonl` 断点续跑、分块、多进程并行）、单件全流程串成一条命令、跑完出四张交付表与质检门、失败件进 `_failed/` 不污染交付 |
 | 4 | **模型质量检查与验证** | 已实现 | 模型快照 / 快照差异 / 结构自检；导出后把 `.nas` 读回来核对（`nas_checks.py`）；连接 deck 门禁（PSOLID→MAT1 闭环、自由节点、砖厚分布）；写操作幂等台账（`operation_id`）区分「API 返回了」和「模型真的变了」 |
-| 5 | **仿真分析辅助** | 已实现（工况文件 + DSA） | VTD-DS-071 扭转 / 弯曲 / 模态三工况头文件（optistruct / nastran 两格式，RBE2 座点自动抓取 + 俯视图确认）；OptiStruct SOL 200 原生 DSA 料厚灵敏度 → `.sens` 排序、加厚/减薄方案、Markdown 报告 |
+| 5 | **仿真分析与刚度优化** | 已实现（工况 / DSA / 叠层拓扑 / 编排） | VTD-DS-071 扭转 / 弯曲 / 模态三工况头文件（两格式，RBE2 座点自动抓取 + 俯视图确认）；OptiStruct SOL 200 DSA 料厚灵敏度 → `.sens` 排序；叠层壳拓扑（共用原节点复制一层、T0=0，体积分数约束下最小化柔度）→ 加强位置；`plan.json` 把三段串成流程并设门禁。**刚度增益的结论必须 G3（真实板 + 焊点）复算**，不在仓库内 |
 | 6 | **可扩展的软件连接架构** | 架构已就位，接入待做 | Connector 与 Skill 分层，连接器之间互不依赖；HyperMesh、其它前处理与求解器的接入是 [Roadmap](#roadmap--planned)，**目前没有代码** |
 
 ## 技术架构
@@ -45,8 +45,8 @@ AI Agent（WorkBuddy / Claude Code / Cursor / Codex）
 │  Connector 层   ANSA MCP  ← 当前的第一个连接器            │
 │                 ansa_mcp_server.py · 22 tools · 幂等台账  │
 │                 ansa_iap.py（IAP 线协议，重写官方实现）    │
-│  Skill 层       8 个 Agent Skill：SKILL.md + 可 exec 脚本 │
-│                 技能不依赖 MCP，直接在 ANSA 内跑也能用     │
+│  Skill 层       10 个 Agent Skill：SKILL.md + 可 exec 脚本│
+│                 后四个只吃求解器 deck，不碰 ANSA           │
 │  验证层         ansa_checks（快照/差异/自检）              │
 │                 各技能的 deck 门禁与导出后读回             │
 └──────────────────────────────────────────────────────────┘
@@ -63,6 +63,18 @@ ansa.base / ansa.mesh / … → 真实 ANSA 数据库
 （`ANSA_MCP_TIMEOUT` / `ANSA_MCP_RESULT_LIMIT` / `ANSA_MCP_WORKSPACE`）、
 命令行 `ansa-mcp` / `ansa-mcp-doctor` 全部照旧可用（另加 `caeweave` 别名，见 [USAGE.md](USAGE.md) §2.5）。
 
+### BIW 刚度优化的三段链
+
+| 段 | 技能 | 回答什么 | 产物 |
+|---|---|---|---|
+| G0 基线 | `biw-optimization-workflow` | 口径是什么（扭矩 / 座点 / 测量点 / K0） | `plan.json` |
+| G1 筛选 | `biw-thickness-sensitivity` | **哪些件**值得动（ΔK%/kg） | `sens_rank.csv` |
+| G2 布局 | `biw-overlay-topology` | 在这件上的**哪里**加 | `.dens` + 阈值面积 / 增重 |
+| G3 验证 | 不在仓库内 | 真实板 + 偏置 + 焊点后增益多少 | 复算 deck |
+
+G0→G1→G2 由 `plan.py` 串起来，两次交接有门禁：DSA 读回的 K0 与基线差 >1% 就停；
+G2 未收敛时报告只写「候选布局」，不写「刚度提升」。
+
 ### Roadmap / Planned
 
 明确区分「已经跑过的」和「打算做的」——下面这些**还没有实现**，不要当现有功能用：
@@ -70,7 +82,7 @@ ansa.base / ansa.mesh / … → 真实 ANSA 数据库
 | 项 | 状态 | 说明 |
 |---|---|---|
 | HyperMesh 连接器 | Planned | 未实现、无代码。接入时按 Connector 层同一约定做（独立进程 + 协议 + 幂等台账），与 ANSA 连接器并列 |
-| Abaqus / ANSYS 求解调用 | Planned | 未实现。当前对求解器的**唯一**自动化是 OptiStruct（料厚灵敏度用 SOL 200 DSA），通过 `optistruct.bat` 提交并解析 `.sens`，不是通用求解封装 |
+| Abaqus / ANSYS 求解调用 | Planned | 未实现。当前对求解器的自动化是 OptiStruct（DSA 灵敏度、叠层拓扑，均 SOL 200），通过 `optistruct.bat` 提交并解析 `.sens` / `.dens`，不是通用求解封装 |
 | Nastran 求解执行 | Planned | 目前只生成 Nastran 格式的工况文件（`.bdf`），不负责提交求解 |
 | 几何前处理（CAD 修复 / 包边） | 部分 | 拆分与分类已实现；包边（`Hemming_Type`）未做，见 [HANDOFF.md](HANDOFF.md) 待办 |
 
@@ -119,7 +131,7 @@ ansa.base / ansa.mesh / … → 真实 ANSA 数据库
 | `skills/biw-stiffness-header/scripts/build_cases.py` | 三工况 × 两格式（optistruct/nastran）× 两输出（header/deck）；撞号工况卡主动报出 |
 | `skills/biw-thickness-sensitivity/` | 料厚灵敏度 Skill：OptiStruct SOL 200 DSA → `.sens/.slk` 排序 + 报告（不依赖 ANSA） |
 | `skills/biw-thickness-sensitivity/scripts/build_dsa_deck.py` | 生成 DSA deck 并自检：模型自带工况卡剔除、`DEQATN` 列位、扭矩由载荷坐标求和 |
-| `skills/biw-thickness-sensitivity/scripts/parse_sens.py` | `.sens` → CSV：响应名按 `.slk` + config 推断、单位换算、符号归一、读回基线 K0 |
+| `skills/biw-thickness-sensitivity/scripts/parse_sens.py` | `.sens` → CSV：响应名按 `.slk` + config 严格对齐（对不上就失败）、单位换算、符号只按 `NEG` 前缀或 `response_sign`、读回基线 K0 |
 | `skills/biw-thickness-sensitivity/scripts/make_report.py` | 柱状图 + Markdown 摘要（Top20、+10 % 叠加、低效件减重方案） |
 | `skills/biw-overlay-topology/` | 叠层壳拓扑优化 Skill：候选钣金件复制一层（**共用原节点**、新单元号、T0=0）做附加材料设计域，体积分数约束下最小化柔度（不依赖 ANSA） |
 | `skills/biw-overlay-topology/scripts/build_overlay.py` | 选域（盒/PID 白名单）→ 复制单元 → 追加 `DTPL/DRESP1/DCONSTR/DOPTPRM` → 回读自检（共节点、编号唯一、≤80 列、≤6 PID、T0=0） |
