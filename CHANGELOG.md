@@ -11,6 +11,29 @@ README / USAGE 不再各自写版本号，改动到这里就同步。
 
 ## 2026-12-12
 
+### 新增：第十个技能 `biw-optimization-workflow`（编排，只做流程不做力学）
+
+前两个技能各自完整，但中间那段一直是人肉：从 `sens_rank.csv` 挑 PID、手填进叠层 config、
+再把两边的 K 抄到一张表里比。换个人重跑就对不上，且错了看不出来。
+
+这一层只持有**流程与状态**：不解析 FE、不拼卡片、不调求解器。
+
+| 阶段 | 它做什么 | 门禁 |
+|---|---|---|
+| G0 基线 | 从 `.out` 读 K（compliance 的 `T²/(2C)` 或 `KTOR`），把扭矩/座点/测量点/单位写进 `plan.json` | 两种算法都在时相差 >1% 判为口径冲突，停止 |
+| G1 候选件 | 读 `sens_rank.csv` + `sens_meta.json`，按 \|ΔK\|/kg 选 Top-N | DSA 读回的 k0 与 G0 差 >1% 拒绝；全为负 dK 拒绝（先查符号） |
+| G2 布局 | 用候选 PID 与 **kg** 预算生成 overlay config | config 未生成/未收敛 → 报告禁止出现「刚度提升」 |
+
+**kg 与体积分数分开的原因**：换算要用面积和密度，那是 `build_overlay.py` 读出来的；
+编排层算就等于第二个人又算一遍且无人复核。所以 overlay 新增 `budget.mass_kg_target`：
+由它自己折算成体积分数，并把结果写进 `*_summary.json` 的 `budget` 段。
+
+产物：`plan.json`（唯一状态）、`overlay.json`、`opt_report.md`。报告里 G2 未收敛时固定写
+「不得据此写刚度提升」——叠层模型面内高估、面外缺平行轴，方向不确定。
+
+测试 29 checks，全部基于合成产物，不占 license。**未做端到端**：G2→G3 的数值链路要等
+一份 `mode=final` 真正收敛的算例才能算验证过。
+
 ### 修订：`biw-thickness-sensitivity` 三个 P0（多工况约束 / 目标静默 / 符号猜测）
 
 评审在代码里找到的问题都成立，逐条修。

@@ -95,6 +95,7 @@ jobs:
           python skills/biw-stiffness-header/tests/test_build_cases.py
           python skills/biw-thickness-sensitivity/tests/test_build_deck.py
           python skills/biw-overlay-topology/tests/test_overlay.py
+          python skills/biw-optimization-workflow/tests/test_workflow.py
 
       - name: doctor reports "no ANSA" cleanly on a bare runner
         run: |

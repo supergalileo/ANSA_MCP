@@ -357,6 +357,8 @@ def build(cfg, lines, coords, pshell, mats, shells, max_eid, sub_id):
     if (budget.get("mode") or "volume") != "volume":
         raise SystemExit("budget.mode 目前只支持 volume。mass 预算要用 DRESP1 MASS + PID 列表，"
                          "该卡片未在 OptiStruct 2020 上验证过，不做静默近似")
+    if budget.get("mass_kg_target") is not None and "volume_fraction" not in budget:
+        raise SystemExit("budget.mass_kg_target 只能由 main() 折算成体积分数后使用")
     volfrac = float(budget.get("volume_fraction", 0.1))
     mindim = float(cfg.get("mindim", 20.0))
     desmax = int(desmax_for(cfg))
@@ -525,7 +527,17 @@ def main(argv=None):
                              "模型可能是 kg/mm³ 或 t/m³，先换算密度" % (mid, rho))
         mass_kg += sum(r[2] for r in rows) * t * rho * 1e3
     budget = cfg.get("budget") or {}
-    volfrac = float(budget.get("volume_fraction", cfg.get("volume_fraction", 0.1)))
+    volfrac = budget.get("volume_fraction", cfg.get("volume_fraction"))
+    target_kg = budget.get("mass_kg_target")
+    if volfrac is None and target_kg is not None:
+        # 只在这里换算：面积与密度都是本技能自己读出来的，换算才可查
+        if mass_kg <= 0:
+            raise SystemExit("给的是质量预算，但全保留质量算出来是 0（检查 MAT1 密度）")
+        volfrac = float(target_kg) / mass_kg
+        if volfrac > 1.0:
+            raise SystemExit("质量预算 %.3f kg 超过全保留质量 %.3f kg" % (target_kg, mass_kg))
+        cfg.setdefault("budget", {})["volume_fraction"] = volfrac
+    volfrac = 0.1 if volfrac is None else float(volfrac)
     mindim = float(cfg.get("mindim", 20.0))
     desmax = int(desmax_for(cfg))
 
@@ -538,8 +550,9 @@ def main(argv=None):
         print("  大字段卡 %d 行（16 列解析）" % meta["large_fields"])
     print("选域=%s，选中 %d 单元（%.2f m²，平均单元 %.1f mm），按材料分 %d 组"
           % (mode, len(picked), area / 1e6, elem_size, len(groups)))
-    print("加强层 t=%.2f mm，全保留 %.1f kg；体积分数 %.2f -> 约 %.1f kg"
-          % (t, mass_kg, volfrac, mass_kg * volfrac))
+    print("加强层 t=%.2f mm，全保留 %.1f kg；体积分数 %.3f -> 约 %.1f kg%s"
+          % (t, mass_kg, volfrac, mass_kg * volfrac,
+             "（按 %.2f kg 预算折算）" % float(target_kg) if target_kg is not None else ""))
     print("目标 SUBCASE %d（SPC=%s LOAD=%s），模式 %s，DESMAX=%d"
           % (sub_id, subs[sub_id]["has_spc"], subs[sub_id]["has_load"],
              (cfg.get("mode") or "quick"), desmax))
@@ -576,7 +589,8 @@ def main(argv=None):
                    selected=len(info["picked"]), area_m2=round(area / 1e6, 4),
                    element_size_mm=round(elem_size, 2),
                    mass_full_kg=round(mass_kg, 2), thickness=t,
-                   budget=dict(mode="volume", volume_fraction=volfrac),
+                   budget=dict(mode="volume", volume_fraction=volfrac,
+                               mass_kg_target=budget.get("mass_kg_target")),
                    mass_budget_kg=round(mass_kg * volfrac, 2),
                    mindim=mindim, mindim_ratio=round(ratio, 1),
                    mode=(cfg.get("mode") or "quick"), desmax=info["desmax"],

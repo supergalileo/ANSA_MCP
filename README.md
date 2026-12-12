@@ -124,6 +124,8 @@ ansa.base / ansa.mesh / … → 真实 ANSA 数据库
 | `skills/biw-overlay-topology/` | 叠层壳拓扑优化 Skill：候选钣金件复制一层（**共用原节点**、新单元号、T0=0）做附加材料设计域，体积分数约束下最小化柔度（不依赖 ANSA） |
 | `skills/biw-overlay-topology/scripts/build_overlay.py` | 选域（盒/PID 白名单）→ 复制单元 → 追加 `DTPL/DRESP1/DCONSTR/DOPTPRM` → 回读自检（共节点、编号唯一、≤80 列、≤6 PID、T0=0） |
 | `skills/biw-overlay-topology/scripts/postprocess.py` | `.dens` + `.out` → 阈值面积/等效厚度/增重、`K = T²/(2C)` 迭代曲线 |
+| `skills/biw-optimization-workflow/` | 编排 Skill：G0 基线 → G1 候选件 → G2 叠层布局，用 `plan.json` 钉口径、交接处设门禁（不建模、不解算） |
+| `skills/biw-optimization-workflow/scripts/plan.py` | init / baseline / candidates / overlay-config / gate / report；DSA 基线与 G0 差 >1% 即停 |
 | `skills/ansa-spot-weld/` | 焊点 Skill：连接参考库 → 每点挂准层数 → ACM（CHEXA + RBE3） |
 | `skills/ansa-spot-weld/scripts/spot_extract.py` | 连接库扫描：一个 CAD body 一个 PSHELL 组，输出坐标/尺寸/形状（点 vs 条） |
 | `skills/ansa-spot-weld/scripts/spot_audit.py` | 离线核查：每点半径内几块板、最近节点、判定（不需要 ANSA） |

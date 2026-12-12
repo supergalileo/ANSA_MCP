@@ -153,6 +153,7 @@ index, so point `ANSA_API_INDEX` at a clone or run `tools/build_api_index.py`.
 | `biw-stiffness-header` | BIW bulk deck → torsion / bending / modal case-control headers per VTD-DS-071, RBE2 seat picking with a top-view SVG for confirmation (no ANSA) |
 | `biw-thickness-sensitivity` | OptiStruct SOL 200 DSA deck → `.sens` ranking, +10 % / −10 % scenarios, Markdown report (no ANSA) |
 | `biw-overlay-topology` | overlay-shell topology design domain: duplicate candidate panels on the same nodes, new element ids, T0 = 0, volume-fraction-constrained compliance minimisation → where reinforcement belongs (no ANSA) |
+| `biw-optimization-workflow` | orchestration only: one `plan.json` freezes the baseline convention, G1 picks parts by ΔK%/kg, G2 emits the overlay config, and the gates refuse a mismatched baseline or an unconverged layout (no solver, no FE parsing) |
 
 Each skill ships `SKILL.md` (triggers, workflow, pitfalls) and `scripts/` you can
 `exec` directly — the MCP server is optional for them.

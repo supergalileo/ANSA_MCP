@@ -1,7 +1,7 @@
 # 使用文档 · CAEWeave
 
 CAEWeave（智能 CAE 工作流自动化工具集 / AI-Powered CAE Workflow Automation）的操作手册。
-**MCP 服务**负责能动手（22 个工具，即 ANSA 连接器 "ANSA MCP"），**Skill** 负责知道怎么动（九个领域工作流）。
+**MCP 服务**负责能动手（22 个工具，即 ANSA 连接器 "ANSA MCP"），**Skill** 负责知道怎么动（十个领域工作流）。
 两者可以分开用，一起装才是完整链路。
 
 - 适用：Windows + BETA CAE ANSA（实测 24.1.2，23.x 需自行复核）
@@ -24,8 +24,9 @@ CAEWeave（智能 CAE 工作流自动化工具集 / AI-Powered CAE Workflow Auto
 | `biw-stiffness-header` | 白车身 bulk deck → VTD-DS-071 扭转 / 弯曲 / 模态三工况头文件（optistruct/nastran 两种格式），RBE2 座点自动抓取 + 俯视图确认 | 刚度值计算与评价（按规范 §4.1 自己做） |
 | `biw-thickness-sensitivity` | OptiStruct SOL 200 DSA → `.sens` 排序、+10 %/−10 % 方案、Markdown 报告 | 不与 ANSA 交互（纯求解器侧） |
 | `biw-overlay-topology` | 候选钣金件复制一层（共用原节点、T0=0）作附加材料设计域，体积分数约束下最小化柔度 → 加强板该加在哪；`.dens` 出密度分布与 K 曲线 | 真实厚度偏置与焊点（第三阶段自己做） |
+| `biw-optimization-workflow` | 把上面两个串成一条流程：`plan.json` 钉口径、G1 选件、G2 出叠层 config、门禁拦住口径不一致与未收敛 | 不建模、不解算；真实加强板+焊点（G3）不在范围 |
 
-九个技能各自带 `SKILL.md`（触发词、流程、坑表）和 `scripts/`（可直接 `exec` 的脚本），
+十个技能各自带 `SKILL.md`（触发词、流程、坑表）和 `scripts/`（可直接 `exec` 的脚本），
 细节看技能目录，本文只讲怎么装、怎么验、怎么排错。
 
 ---
@@ -138,7 +139,7 @@ python tools\build_api_index.py
 
 ## 3. 装 Skill
 
-一条命令把九个技能同步到 agent 的 skill 目录（不指定就用 WorkBuddy 的技能目录）：
+一条命令把十个技能同步到 agent 的 skill 目录（不指定就用 WorkBuddy 的技能目录）：
 
 ```bat
 python tools\sync_skills.py              :: 复制 + 清理仓库里已删除的旧文件
@@ -162,7 +163,7 @@ python tools\sync_skills.py --install-hook   :: 装 pre-push 钩子，推送前�
 
 **别手工复制。** 12-08 的 class5 全链路跑在 `~/.workbuddy/skills/` 的旧快照上
 （seam-weld 停在 11-21、midsurface 停在 12-05），把仓库 12-07 已修的两个 bug
-重新发现了一遍，白丢一天。`sync_skills.py` 只碰这九个目录，其他技能不动；
+重新发现了一遍，白丢一天。`sync_skills.py` 只碰这十个目录，其他技能不动；
 `--check` 可以随时确认安装副本与仓库是否一致。
 
 `SKILL.md` 的 `description` 会自动触发——说「抽中面划 5mm 网格」「建螺栓连接」「这几根焊缝连起来」「建一个衬套连接」时 agent 会加载对应技能。

@@ -13,12 +13,13 @@
 | 项 | 值 |
 |---|---|
 | 最新提交 | `git log -1` 为准；推送后 CI 四个 job 应为绿（红叉只出现在 12-05 中午 mcp 2.x 兼容那几次尝试） |
-| 技能 | 九个：中面网格 / 螺栓 / 焊缝 / 焊点 ACM / 胶粘 adhesive / 衬套 / **刚度·模态工况头文件 VTD-DS-071** / **料厚灵敏度 DSA** / **叠层壳拓扑优化**（后三个不吃 ANSA） |
+| 技能 | 十个：中面网格 / 螺栓 / 焊缝 / 焊点 ACM / 胶粘 adhesive / 衬套 / **刚度·模态工况头文件 VTD-DS-071** / **料厚灵敏度 DSA** / **叠层壳拓扑优化** / **流程编排**（后四个不吃 ANSA） |
 | 今天做完（12-07） | 修完 6.0 的四项：拆分多实例丢几何、`seam_final` 不导出 deck、遮蔽无自检（新增 `tools/check_shadowing.py` + CI）、`parallel_batch --reset`。拆分修复经 ANSA 24.1.2 实测（双位置文件 2 PSHELL / 12 面 / bbox 160 mm）。**第二轮全量审查又修六处**：`ANSA_HOME` 自动发现（连同 doctor 扫盘 + 认配置）、导出/保存回读字节数、`ansa_shutdown` 从未优雅退出（`session` 未注入）、`ansa_open` 对 CAD/`.ansa` 的 `merge` 假承诺（实为整库替换，现需 `confirm`）、空模型 `verify` 报 `pass`、ANSA 崩溃只说「连不上」。**第三轮（12-08）**：`attach` 连错端口会掐掉在用的会话、自动启动无提示、`get_entity_values` 查不到就抛 traceback（改完还返回过空结果）、`mesh` 空操作报 ok、docstring 的 `NODE` 应为 `GRID` |
 | 上一次实测工作区 | `<workdir>/hm/BIW_run_20261205/`（BIW 553）、`<workdir>/hm/class5_run_20261206/`（副车架，含 README）—— 本机已清，需要时重新生成 |
 | 12-09 补 | 体积门（`volume_geom.py` / `volume_check.py` / `make_summary.py --geom`）、`--target` 目标尺寸参数、连接侧四处修复；本机 `~/.workbuddy/skills/` 的三个 skill 已整体换成仓库 HEAD，**别再用绝对路径 exec 旧副本**（见 §7） |
 | 12-10 补 | 第七个技能 `biw-thickness-sensitivity` 继承进仓库并修掉 11 个缺陷（最狠的是把模型整段抄进 bulk → `#2452`，以及"每侧两个加载点"时扭矩算一半）。class5 静力 13 s / DSA 18 s / K=45 239 N·m/deg（dK/dt 与有限差分差 1.2 %）；Model3 34.5 min / K=10 111 N·m/deg / Top5 +5.38 %。新增 `tests/test_build_deck.py`（当时 63 checks，现 78），`test_no_abs_paths` 改为先剥 URL |
 | 12-12 补 | `supergalileo/biw-skills` 并入：第八个技能 `biw-stiffness-header`（VTD-DS-071 扭转/弯曲/模态三工况，`scan_rbe2.py` + `build_cases.py`）。并入时**同类 bug 又中了一次**：`line[:8]` 取 `BEGIN BULK` 得 `"BEGIN BU"`，跟 `"BEGIN"` 比永远不等，带工况段的模型会被当裸 bulk → 新 deck 两份 `BEGIN BULK`。另补撞号检测（同号 `SPC1` 在 Nastran 是并集不报错）、死代码、RBE2 计数。新增 `skills/biw-stiffness-header/tests/test_build_cases.py`（72 checks） |
+| 12-12 补（晚三） | 第十个技能 `biw-optimization-workflow`：只做编排（G0 基线 → G1 候选件 → G2 叠层 config），`plan.json` 钉住扭矩/座点/测量点/单位/K0 与 git 版本；门禁：DSA 的 k0 与 G0 差 >1% 停、候选件为空停、G2 未收敛则报告禁止写「刚度提升」。kg 预算原样传给 overlay，体积分数由 overlay 自己折算（它才知道面积与密度）。29 checks；G2→G3 未端到端验证 |
 | 12-12 补（晚二） | `biw-thickness-sensitivity` 三个 P0：①多工况刚度约束从单一 `constraints.lower` 改为 `lower_by_case.<LABEL>`（KTOR N·m/deg 与 KBEND N/mm 共用一个下界必然失效），缺工况直接报错；②多工况 + `objective=stiffness` 直接拒绝（`DESOBJ` 只能一个，其余工况不会进 `.sens`）；③`response_sign` 显式定符号，删掉「90% 为负就整体取正」的统计翻转（会把真实负灵敏度洗成正的），`.sens` 块长度/响应名对不上一律失败，不再按量级猜。④`run_optistruct` 清理并校验 `.out/.0.sens/.slk` 三件套（只删前两个时，旧 `.slk` 会让排序对着上一次的响应名）。测试 63→78 checks |
 | 12-12 补（晚） | 第九个技能 `biw-overlay-topology`（叠层壳拓扑优化）：候选钣金件复制一层、**共用原节点**、新单元号、按材料分 PSHELL（T0=0），体积分数约束下最小化柔度。Model3 实算：407 303 设计单元 / 13.83 m² / 79.2 kg 全保留，体积分数 0.1 → 7.9 kg；datacheck 8 583 608 DOF 与基线一致（证明无新节点）。卡片坑：自由格式 9 字段上限、DTPL 每卡 ≤6 PID 且 PID 不能续行、`MEMBSIZ` 走 `+` 续行、新编号要避开 CHEXA。新增 `test_overlay.py`（32 checks） |
 | 下一步 | 6.1 的**包边**（`Hemming_Type`，接口与缝焊同源但未验证）；class5 若要用仓库版 `split_step` 重跑，注意它把 N 个实例放进**同一个 STEP**（补 SRR），和 12-08 临时方案「每实例一个 .stp」输入格式不同 |
@@ -68,7 +69,8 @@ python skills/ansa-adhesive-connection/tests/test_adh_audit.py    # 13
 python skills/ansa-adhesive-connection/tests/test_adh_verify.py   # 11
 python skills/biw-stiffness-header/tests/test_build_cases.py      # 72, VTD-DS-071 三工况
 python skills/biw-thickness-sensitivity/tests/test_build_deck.py  # 78, DSA deck/parse
-python skills/biw-overlay-topology/tests/test_overlay.py          # 49, 叠层设计域 + .dens
+python skills/biw-overlay-topology/tests/test_overlay.py          # 53, 叠层设计域 + .dens
+python skills/biw-optimization-workflow/tests/test_workflow.py    # 29, 编排门禁
 ```
 
 全部应为 0 退出。CI（`.github/workflows/offline-tests.yml`）跑同一组，矩阵是
@@ -84,7 +86,7 @@ ansa_iap.py            IAP 协议层（官方参考实现有 3 个 bug，这里�
 ansa_ledger.py         operation_id 幂等台账（success/pending/unknown/partial/failed）
 ansa_checks.py         快照 / 差异 / 结构自检的注入脚本
 ansa_doctor.py         安装诊断：找 ANSA、校验 mcp.json、打印可粘贴片段
-skills/                九个技能；ansa-midsurface-mesh 最大，焊点/胶粘是 12-05 新增，
+skills/                十个技能；ansa-midsurface-mesh 最大，焊点/胶粘是 12-05 新增，
                        biw-thickness-sensitivity（12-10）与 biw-stiffness-header（12-12）
                        纯求解器侧，不依赖 ANSA
   └─ scripts/nas_checks.py       导出后自证（读 .nas 回来判门禁）

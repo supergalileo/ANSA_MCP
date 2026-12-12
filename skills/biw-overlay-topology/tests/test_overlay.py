@@ -321,6 +321,25 @@ def test_modes_and_ids(tmp):
           and "DRESP1,2,comp,COMP" in txt, txt[-300:])
 
 
+def test_mass_budget(tmp):
+    """编排层只给 kg 预算；换算体积分数必须由本技能自己做并留痕。"""
+    bo = load("build_overlay.py")
+    cfgp, cfg = make_case(tmp, {"budget": {"mode": "volume", "mass_kg_target": 0.05}})
+    rc, _o, err = run(bo, cfgp)
+    check("质量预算模式能生成", rc == 0, (rc, err))
+    summ = json.loads(Path(cfg["out"]).with_name("topo_summary.json").read_text(encoding="utf-8"))
+    # 摘要里的 mass_full 是四舍五入过的，所以用乘积回验而不是拿它反除
+    check("kg -> 体积分数换算正确",
+          abs(summ["budget"]["volume_fraction"] * summ["mass_full_kg"] - 0.05) < 2e-3,
+          (summ["budget"], summ["mass_full_kg"]))
+    check("预算质量落在 0.05 kg", abs(summ["mass_budget_kg"] - 0.05) < 2e-3,
+          summ["mass_budget_kg"])
+
+    cfgp2, _c2 = make_case(tmp, {"budget": {"mode": "volume", "mass_kg_target": 9.0}})
+    rc2, _o2, err2 = run(bo, cfgp2)
+    check("预算超过全保留质量时报错", rc2 is None and "超过" in (err2 or ""), err2)
+
+
 def test_postprocess(tmp):
     pp = load("postprocess.py")
     bo = load("build_overlay.py")
@@ -377,7 +396,7 @@ def test_postprocess(tmp):
 
 def main():
     print("== test_overlay")
-    tests = (test_build, test_desobj_without_output_requests, test_multiple_subcases,
+    tests = (test_build, test_desobj_without_output_requests, test_multiple_subcases, test_mass_budget,
              test_include, test_large_field, test_unsupported, test_config_guards,
              test_modes_and_ids, test_postprocess)
     for fn in tests:
