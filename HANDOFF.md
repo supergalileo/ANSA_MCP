@@ -38,11 +38,11 @@ python ansa_doctor.py                              # 环境是否可用；0=可�
 python tests/test_ledger.py                        # 47 checks
 python tests/test_checks.py                        # 25 checks
 python tests/test_baseline.py                      # 7 checks
-python tests/test_doctor.py                        # 16 checks
+python tests/test_doctor.py                        # 20 checks
 python tests/test_launch_home.py                   # 9 checks（ANSA_HOME 解析）
 python tests/test_fmt.py                           # 13 checks（结果格式化契约）
-python tests/test_sync_skills.py                   # 15 checks（技能安装副本同步）
-python tests/test_no_abs_paths.py                  # 4 checks（文档里不许有盘符路径）
+python tests/test_sync_skills.py                   # 19 checks（技能安装副本同步）
+python tests/test_no_abs_paths.py                  # 5 checks（文档里不许有盘符路径）
 python tools/sync_skills.py --check                # 安装副本与仓库是否一致（应为 0）
 python tests/test_shadowing_check.py               # 13 checks
 python tests/test_mcp.py                           # stdio 契约，22 工具
@@ -51,8 +51,8 @@ python skills/ansa-midsurface-mesh/tests/test_nas_checks.py
 python skills/ansa-midsurface-mesh/tests/test_material_binding.py
 python skills/ansa-midsurface-mesh/tests/test_delivery_io.py
 python skills/ansa-midsurface-mesh/tests/test_process_part_glue.py
-python skills/ansa-midsurface-mesh/tests/test_split_instances.py        # 20
-python skills/ansa-midsurface-mesh/tests/test_split_classes.py          # 32
+python skills/ansa-midsurface-mesh/tests/test_split_instances.py        # 23
+python skills/ansa-midsurface-mesh/tests/test_split_classes.py          # 38
 python skills/ansa-midsurface-mesh/tests/test_parallel_batch_reset.py   # 15
 python skills/ansa-midsurface-mesh/tests/test_volume_check.py           # 13, volume gate
 python skills/ansa-midsurface-mesh/tests/test_target_length.py          # 7, --target plumbing
@@ -63,7 +63,7 @@ python skills/ansa-spot-weld/tests/test_spot_audit.py
 python skills/ansa-spot-weld/tests/test_spot_verify.py
 python skills/ansa-spot-weld/tests/test_spot_build_glue.py       # 21
 python skills/ansa-adhesive-connection/tests/test_adh_audit.py    # 13
-python skills/ansa-adhesive-connection/tests/test_adh_verify.py   # 5
+python skills/ansa-adhesive-connection/tests/test_adh_verify.py   # 11
 python skills/biw-stiffness-header/tests/test_build_cases.py      # 72, VTD-DS-071 三工况
 python skills/biw-thickness-sensitivity/tests/test_build_deck.py  # 63, DSA deck/parse
 ```
