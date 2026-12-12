@@ -1,0 +1,18 @@
+{
+  "model": "<case>/torsion.fem",
+  "out": "<case>/out/topo.fem",
+  "overlay_thickness": 0.8,
+  "volume_fraction": 0.10,
+  "mindim": 20.0,
+  "desmax": 8,
+  "first_overlay_pid": 9001,
+  "region": {
+    "x": [400.0, 3000.0],
+    "abs_y_max": 820.0,
+    "z": [-120.0, 420.0],
+    "horizontal_only": true,
+    "nz_min": 0.5,
+    "rocker_y": 550.0
+  },
+  "pids": []
+}

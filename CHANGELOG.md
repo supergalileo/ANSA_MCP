@@ -11,6 +11,42 @@ README / USAGE 不再各自写版本号，改动到这里就同步。
 
 ## 2026-12-12
 
+### 新增：第九个技能 `biw-overlay-topology`（叠层壳拓扑优化）
+
+料厚灵敏度只能回答「哪些件值得动」，回答不了「在这件上的**哪里**加材料」。这个技能补上后半段：
+把候选钣金件复制一层当设计域，让优化器在质量预算内决定材料落在哪。
+
+**不是新算法**：用的就是 OptiStruct 标准壳单元拓扑（密度法）。新的是建模方式——
+复制单元与底层**共用原节点**（不建节点、不加 RBE2），单元号全新，按底层 `MAT1` 拆成独立
+`PSHELL`（`T` = 加强层厚度，`T0` 留空即 0），于是 `K(ρ) = K0 + Σρ^p·Ke`，
+优化只作用在新增的那一层。
+
+| 文件 | 作用 |
+|---|---|
+| `scripts/build_overlay.py` | 选域（几何盒 / PID 白名单）→ 复制单元 → `SOL 200` + `DTPL/DRESP1/DCONSTR/DOPTPRM` → 回读自检 |
+| `scripts/postprocess.py` | `.dens` + `.out` → 阈值面积/等效厚度/增重、`K = T²/(2C)` 迭代曲线 |
+| `references/overlay-topology.md` | 原理、卡片全字段、与 Free-size/Topography 的边界、共面叠层 2D vs 4D 的局限 |
+| `tests/test_overlay.py` | 32 checks，纯文本夹具，不占 license |
+
+**Model3 BIW 实算**（同日，`BIW_torsion_20261212`）：候选区 400 < x < 3000、|y| ≤ 820、
+−120 < z < 420，选中 407 303 个壳单元（13.83 m²），按材料分 16 个 PSHELL；全保留 79.2 kg，
+体积分数 0.10 → 预算 7.9 kg。datacheck 通过，自由度仍是 8 583 608——
+**与基线一字不差，这是「共用原节点」最直接的证据**。
+
+**卡片坑（都是这台机器上撞出来的，测试已锁）**：
+
+| 报错 | 原因 | 正确做法 |
+|---|---|---|
+| `#1993 free format cannot contain more than 9 fields` | 自由格式每行最多 9 字段 | 优化卡用 8 列定列 |
+| `#1485 field 2 unrecognized label` / `#1490 unexpected continuation card` | `DTPL` 不接受 PID 续行 | 每卡 ≤6 个 PID，多的另开一张 |
+| `#1000 field #9 Expected <name>ID, found "MEMBSIZ"` | 关键字挤在 PID 位 | `MEMBSIZ` 单独一条 `+` 续行 |
+| `ERROR 13 Element repeated` | 新单元号只避开了壳单元 | 从**全部 C 卡**（含 CHEXA/CTETRA）取最大号 |
+| 质量算成 3.4e9 kg | `MAT1` 的 G 留空，误把 NU 当 RHO | RHO 取第 6 字段 |
+
+另外两条口径写进 SKILL：`PARAM,POST,-1` 在 OptiStruct 2020 上**不生成 `.pch`**，
+密度要靠 `DENSITY,OPTI,DES,TOPO,YES` 出 `.dens`；纯扭下 `θ = 2C/T`，所以每轮
+compliance 可直接折算成刚度，不必等位移后处理。
+
 ### 改名：项目品牌升级为 CAEWeave
 
 不是重构，是定位升级。项目从「一个 ANSA MCP 工具」改成「面向汽车结构仿真的 AI 驱动 CAE
