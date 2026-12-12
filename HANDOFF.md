@@ -67,7 +67,7 @@ python skills/ansa-adhesive-connection/tests/test_adh_audit.py    # 13
 python skills/ansa-adhesive-connection/tests/test_adh_verify.py   # 11
 python skills/biw-stiffness-header/tests/test_build_cases.py      # 72, VTD-DS-071 三工况
 python skills/biw-thickness-sensitivity/tests/test_build_deck.py  # 63, DSA deck/parse
-python skills/biw-overlay-topology/tests/test_overlay.py          # 32, 叠层设计域 + .dens
+python skills/biw-overlay-topology/tests/test_overlay.py          # 49, 叠层设计域 + .dens
 ```
 
 全部应为 0 退出。CI（`.github/workflows/offline-tests.yml`）跑同一组，矩阵是
@@ -129,6 +129,9 @@ tools/                 build_api_index.py（API 索引）、switch_ansa.py（切
 | 料厚灵敏度的 Model3 全链路 | ✅ 已实算（12-10）：204 MB deck、34.5 min、51 GB scratch（out-of-core）、K=10 111 N·m/deg、Top5 +5.38 %，与 12-09 手搭 deck 的报告逐位对齐 |
 | 料厚灵敏度的 `objective=mass` + 贴近基线约束 | 只验证了"宽界不出刚度块"；"贴近基线出块"沿用 `references` 旧实测，本次没重跑 |
 | 料厚灵敏度的弯曲工况 `KBEND` / `NEGKBEND` | 卡片按同一套规则生成，没有实算过 |
+| `biw-overlay-topology` 的多材料质量预算 | **未实现**：`budget.mode=mass` 直接拒绝。`DRESP1 MASS` 要 PID 列表跨续行，该卡片没在 OptiStruct 2020 上实跑过；现在只用体积分数 |
+| 叠层设计域的 INCLUDE / 大字段 / 未支持单元预检查 | 只在合成夹具上验证（include 递归、`GRID*` 16 列、`CQUAD8` 拦截）；**没有在真实多文件整车 deck 上跑过** |
+| 叠层拓扑的刚度增益 | 共面共节点：面内偏高、面外缺平行轴（`2D` 对 `8D`），净误差方向不确定。Model3 只跑到 quick 8 轮，且未做第三阶段真实偏置+焊点复算 |
 | 焊接螺母与橡胶件的处理 | class5 里按接口处理（不进壳网格、不建 CBUSH/CBAR），**这是判断不是验证**：对偶件不在模型内，没有两侧结构可连 |
 
 ## 6. 待办（按优先级）
@@ -164,6 +167,9 @@ tools/                 build_api_index.py（API 索引）、switch_ansa.py（切
 3. **`benchmarks/`**：把 540 件数据变成可复现的 20 件子集（合成或脱敏几何 + 期望产出 + 一键脚本）。卡在「哪些模型能脱敏出仓库」。
 4. **版本矩阵**：23.0.0 / 24.1.2 / 25.x 各跑一次 smoke（ping + `ansa_status` + 小网格），做成表格而不是口头声明。
 5. **网页侧**（API 做不了，需管理员）：About 描述仍是单技能文案、topics 为空、Discussions 未开。
+6. **`biw-overlay-topology` 后续**（按评审清单）：多材料质量预算（`DRESP1 MASS`，需先在
+   2020 上验卡片）、多预算（1/2/3/4 kg）批量优化与方案对比报告、真实加强板 + 点焊连接
+   建模（第三阶段）、用灵敏度先筛候选件再自动建叠层设计域。
 
 ## 7. 踩过的坑（省你半天）
 

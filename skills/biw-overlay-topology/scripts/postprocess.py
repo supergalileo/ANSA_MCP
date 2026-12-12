@@ -157,7 +157,8 @@ def main(argv=None):
     ap.add_argument("--deck", required=True)
     ap.add_argument("--summary", default=None)
     ap.add_argument("--out", default=None, help="OptiStruct .out，取迭代史")
-    ap.add_argument("--moment-nm", type=float, default=2000.0)
+    ap.add_argument("--moment-nm", type=float, default=None,
+                    help="纯扭扭矩（N·m）；不给则从 --summary 的 moment_Nm 取，仍没有就报错")
     ap.add_argument("--thresholds", default="0.3,0.5,0.7")
     ap.add_argument("--csv", default=None)
     ap.add_argument("--json", default=None)
@@ -170,6 +171,10 @@ def main(argv=None):
     dens = iters[last]
 
     summary = json.load(open(a.summary, encoding="utf-8")) if a.summary else {}
+    moment_nm = a.moment_nm if a.moment_nm is not None else summary.get("moment_Nm")
+    if moment_nm is None:
+        raise SystemExit("缺扭矩：加 --moment-nm，或让 --summary 来自 build_overlay.py"
+                         "（它会记录 moment_Nm）。扭转刚度不能靠隐式默认值算")
     pid_of_mid = {int(k): v for k, v in (summary.get("overlay_pids") or {}).items()}
     overlay_pids = set(pid_of_mid.values())
     eid_from = int(summary.get("max_eid_old", 0)) + 1
@@ -199,7 +204,7 @@ def main(argv=None):
 
     hist = read_history(a.out) if a.out else []
     if hist:
-        moment = a.moment_nm * 1e3
+        moment = moment_nm * 1e3
         for r in hist:
             r["K_Nm_per_deg"] = k_from_compliance(r["compliance"], moment)
         print("\n%-6s %12s %8s %14s" % ("轮次", "Compliance", "体积分数", "K [N·m/deg]"))

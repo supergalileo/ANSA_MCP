@@ -35,10 +35,13 @@ agent_created: true
 | 项 | 说明 | 缺了怎么办 |
 |---|---|---|
 | 带工况的 deck | 必须已有 `SUBCASE / SPC / LOAD`；没有就先用 `biw-stiffness-header` 生成 | 先跑兄弟技能 |
-| 候选区域 | `region` 盒（x/y/z + 是否只要水平板）或 `pids` 白名单 | 用 `--dry-run` 打印候选面积与质量，让用户确认 |
+| 目标工况 | `target_subcase`；只有一个 SUBCASE 时可省略 | 多工况不指定就直接报错 |
+| 候选区域 | `region` 盒（x/y/z + 是否只要水平板）或 `pids` 白名单；两者都配必须写 `selection` | 用 `--dry-run` 打印候选面积与质量，让用户确认 |
 | 加强层厚度 | 单层 t（常 0.6–1.0 mm） | 问用户，不要默认 1.5 |
-| 体积分数 | 上限 0.05–0.20 才是现实增重 | 全保留质量会被打印出来，按 kg 预算反推 |
-| 扭矩 | 纯扭时 `moment_Nm`（VTD-DS-071 = 2000） | 从 deck 的 FORCE 反算后写进 config |
+| 质量预算 | `budget.volume_fraction`（0.05–0.20 才现实）；体积分数 ≠ 质量比例 | 全保留质量会被打印出来，按 kg 预算反推 |
+| 扭矩 | `moment_Nm` **必填**（VTD-DS-071 = 2000）；缺失直接报错 | 从 deck 的 FORCE 反算后写进 config |
+| 单位制 | `units = "mm-tonne"`；`MAT1` 密度按 t/mm³ 校验 | 模型是 kg/mm³ 或 t/m³ 时先换算 |
+| 迭代模式 | `mode = quick`（DESMAX 8）或 `final`（80） | 首轮筛选用 quick，正式方案用 final |
 
 ## 工作流
 
@@ -52,14 +55,24 @@ agent_created: true
 
 K 与 C 成反比，所以优化每轮的 compliance 直接就是刚度指标，不必等位移后处理。
 
-### 2. 选域（只读，几秒）
+### 2. 选域与预检查（只读，几秒）
 
 ```bash
 python scripts/build_overlay.py config.json --dry-run
 ```
 
-打印：模型规模、最大单元号、选中单元数、面积、按材料分几组、**全保留质量与预算质量**。
-质量明显不合常理（例如 80 kg）就回去收窄 `region`。
+打印：模型规模、最大单元号、**INCLUDE 展开数 / 大字段行数**、选中单元数、面积、
+平均单元尺寸与 `MINDIM` 比值、按材料分几组、**全保留质量与预算质量**。
+
+预检查是硬门禁，命中就报错而不是静默少选：
+
+| 情况 | 处理 |
+|---|---|
+| `INCLUDE` 找不到 / 循环引用 | 报错（相对路径按引用它的 deck 目录解析） |
+| 区域内有 `CQUAD8`/`CTRIA6` 等未支持壳单元 | 报错，先转 `CQUAD4/CTRIA3` 或缩小区域 |
+| 选中的单元引用了 `PSHELL` 里没有的 PID（`PCOMP`/`MAT8`） | 报错，拿不到厚度/材料 |
+| `MAT1` 密度不在 1e-11..1e-6 t/mm³ | 报错，单位制不对 |
+| `MINDIM` 不在平均单元尺寸 3–12 倍 | 警告（不阻断，但制造约束基本失效） |
 
 ### 3. 生成 deck
 
@@ -69,13 +82,14 @@ python scripts/build_overlay.py config.json
 
 做的事：
 
-1. `SOL 101 → SOL 200`，注入 `OUTPUT/DENSITY(OPTI,DES,TOPO)/DESGLB/DESOBJ`；
+1. `SOL 101 → SOL 200`，注入 `OUTPUT/DENSITY(OPTI,DES,TOPO)`，`DESGLB` 放 case control，
+   `DESOBJ` 只写进**目标 SUBCASE** 内部（不靠输出请求行定位）；
 2. 按材质把候选单元分组，每组一个 PSHELL（`T = 加强层厚度`，**T0 不写 = 0**）；
 3. 每个候选单元复制一条，**节点号原样复用**，单元号从「全部 C 卡最大值」之后顺延；
 4. 追加 `DTPL`（每卡 ≤6 PID，`MEMBSIZ` 在续行）、`DRESP1 comp COMP`、
-   `DRESP1 volfrac VOLFRAC`、`DCONSTR 2,2,,<f>`、`DOPTPRM DESMAX`；
+   `DRESP1 volfrac VOLFRAC`、`DCONSTR`、`DOPTPRM DESMAX`；编号先查占用，撞号自动让开；
 5. 写盘后**回读自检**：节点是否真共用、编号是否唯一、DTPL 是否 ≤80 列/≤6 PID、
-   PSHELL 是否没有 T0。任一条不过就非 0 退出。
+   PSHELL 是否没有 T0、`DESOBJ`/`DESGLB` 是否各一处。任一条不过就非 0 退出。
 
 ### 4. datacheck（约 3 min / 8.6 M DOF）
 
@@ -109,6 +123,9 @@ python scripts/postprocess.py --dens out/topo.dens --deck out/topo.fem \
 给出：0.3/0.5/0.7 三档阈值的单元数、面积、等效厚度、增重；以及每轮 compliance 折算的
 K 曲线与增幅。阈值只是**看布局用的透镜**，不是保留标准。
 
+扭矩来自 `--moment-nm` 或摘要里的 `moment_Nm`，**没有隐式默认值**——项目规范不同，
+默认 2000 N·m 会让 K 静默错掉。
+
 ### 7. 转成真实加强板（第三阶段）
 
 按密度阈值勾出轮廓 → 画加强板 → **加厚度方向偏置 + 真实焊点/胶接** → 重算 K。
@@ -125,13 +142,23 @@ K 曲线与增幅。阈值只是**看布局用的透镜**，不是保留标准�
 | 设计层不消失、始终有最小厚度 | PSHELL 写了 T0 或 DTPL 写了 `T,<值>` | PSHELL 只写 PID/MID/T，DTPL 不写 T |
 | 算完没有逐点密度 | 只开了 `.pch`（OptiStruct 2020 不生成） | `DENSITY, OPTI, DES, TOPO, YES` → `.dens` |
 | `-scratch` 报 unknown option | Altair 2020 的参数名是 `-tmpdir` | `optistruct.bat model.fem -tmpdir <dir>` |
+| 优化跑完没有目标函数、或去了错的工况 | `DESOBJ` 按「有 DISPLACEMENT/STRESS 的行」插，且不看工况号 | 只写进 `target_subcase` 内部 |
+| 设计域明显偏小、自由度却没变 | 网格在 `INCLUDE` 里没展开，或大字段只按 8 列读了 | 预检查（INCLUDE 递归 / 16 列解析） |
+| 增重差几个数量级 | `MAT1` 的 RHO 单位不是 t/mm³（G 留空时它在第 5 个字段） | 配置 `units=mm-tonne` 并校验量级 |
+| 8 轮就算完，结果像半成品 | `DESMAX` 太小，制造约束尚未收敛 | `mode=final`（80 轮）并看最后几轮是否还在变 |
 
 ## 模型局限（必须向用户说明）
 
-1. **共面叠层没有厚度方向偏置**：两层共节点壳的弯曲刚度是 2·D，真实 2t 整板是 4·D
-   （`D = Et³/12(1-ν²)`）。所以这一轮的刚度增益**偏乐观**，只用于定位布局。
+1. **共面叠层有两个方向相反的理想化**，不能一句话说「偏乐观」：
+   - 面内：整个重合面共节点连续传力，真实点焊加强板只在焊点传剪力 → **高估**；
+   - 面外：没有厚度方向偏置，缺少平行轴项（两层合计 `2D`，完全结合的 2t 整板是
+     `8D = E(2t)³/12(1-ν²)`）→ **低估**。
+   净误差方向取决于焊点布置、搭接与胶接形式，**不确定**。所以本方法只用于
+   **加强位置筛选**，增益必须第三阶段复算。
 2. **共节点 ≠ 点焊**：模型里两层在整个重合面连续连接，真实加强板只在焊点处连。
 3. 后约束点取后减振器座还是后弹簧座要按规范/项目约定，写进 config 并在报告里注明。
+4. 质量约束目前只有**体积分数**；钢/铝混排时体积分数不等于质量比例，多材料质量预算
+   需要 `DRESP1 MASS`，该卡片尚未在 2020 上验证，技能里直接拒绝而不是静默近似。
 
 ## 成本参考（本机实测，Model3 BIW）
 
