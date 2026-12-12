@@ -30,9 +30,9 @@ ansa-mcp = "ansa_mcp_server:main"
 ansa-mcp-doctor = "ansa_doctor:main"
 
 [project.urls]
-Homepage = "https://github.com/supergalileo/ANSA_MCP"
-Source = "https://github.com/supergalileo/ANSA_MCP"
-Changelog = "https://github.com/supergalileo/ANSA_MCP/blob/main/CHANGELOG.md"
+Homepage = "https://github.com/supergalileo/CAEWeave"
+Source = "https://github.com/supergalileo/CAEWeave"
+Changelog = "https://github.com/supergalileo/CAEWeave/blob/main/CHANGELOG.md"
 
 [tool.setuptools]
 # The server is a set of top-level modules, not a package: keep the import

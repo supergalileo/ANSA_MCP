@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
   - name: 安装与排错文档
-    url: https://github.com/supergalileo/ANSA_MCP/blob/main/USAGE.md
+    url: https://github.com/supergalileo/CAEWeave/blob/main/USAGE.md
     about: 从零安装、MCP 配置、Skill 安装、常见报错，先看这里
   - name: 先跑一次 doctor
-    url: https://github.com/supergalileo/ANSA_MCP/blob/main/README.md#安装
+    url: https://github.com/supergalileo/CAEWeave/blob/main/README.md#安装
     about: python ansa_doctor.py 会列出本机 ANSA、校验配置并打印可粘贴的 mcp.json 片段

@@ -122,7 +122,7 @@ caeweave                           # 启动 stdio 服务（= ansa-mcp）
 或直接从 Git 跑（不落地安装）：
 
 ```bash
-uvx --from git+https://github.com/supergalileo/ANSA_MCP caeweave-doctor
+uvx --from git+https://github.com/supergalileo/CAEWeave caeweave-doctor
 ```
 
 包安装只带 Python 模块，**不带 6 MB 的 API 索引**（`tools/ansa_api_index.json`），

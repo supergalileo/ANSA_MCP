@@ -89,8 +89,8 @@ Explicitly separated from what has actually been run — none of this exists yet
 Requirements: Windows, ANSA installed, Python 3.10+.
 
 ```bash
-git clone https://github.com/supergalileo/ANSA_MCP
-cd ANSA_MCP      # the GitHub slug is unchanged for now; `git clone ... CAEWeave` names it as you like
+git clone https://github.com/supergalileo/CAEWeave
+cd CAEWeave
 pip install -r requirements.txt      # mcp 1.x (FastMCP) and 2.x (MCPServer) both work
 ```
 
@@ -122,8 +122,9 @@ prints the snippet above with real paths. Exit code 0 = usable, 1 = config needs
 updating, 2 = no ANSA found.
 
 Installing as a package is also supported (`pip install .`, console scripts
-`ansa-mcp` and `ansa-mcp-doctor`). `uvx --from git+https://github.com/supergalileo/ANSA_MCP
-ansa-mcp-doctor` works for the doctor; a wheel install does not carry the 6 MB API
+`caeweave` / `caeweave-doctor`, with `ansa-mcp` / `ansa-mcp-doctor` kept as aliases).
+`uvx --from git+https://github.com/supergalileo/CAEWeave
+caeweave-doctor` works for the doctor; a wheel install does not carry the 6 MB API
 index, so point `ANSA_API_INDEX` at a clone or run `tools/build_api_index.py`.
 
 ## The 22 tools

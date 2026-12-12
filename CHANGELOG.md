@@ -51,6 +51,21 @@ README / USAGE 不再各自写版本号，改动到这里就同步。
 都**没有实现**。旧 README 从没承诺过，新文案里也不能暗示；所以单独一张表标 `Planned`，
 并写清「当前唯一的求解器自动化是 OptiStruct SOL 200 DSA」。
 
+### 补：GitHub 仓库名改为 `CAEWeave`
+
+仓库从 `supergalileo/ANSA_MCP` 改名为 `supergalileo/CAEWeave`。GitHub 对旧 slug 仍然重定向，
+老链接不会 404，但文档里不该留旧地址：
+
+| 位置 | 改动 |
+|---|---|
+| `README.en.md` | `git clone` / `cd` / `uvx --from git+…` 三处换成新 slug，去掉「slug 暂时没变」的注记 |
+| `USAGE.md` | `uvx --from git+…` 换成新 slug |
+| `pyproject.toml` | `Homepage` / `Source` / `Changelog` 三条 URL |
+| `.github/ISSUE_TEMPLATE/config.yml` | 两条 contact link |
+| 本地 git | `origin` 换成新 URL（否则每次 push 靠重定向） |
+
+`CHANGELOG.md` 自身的历史条目里若出现过旧地址，保留不改——那是当时的记录。
+
 ### 新增：第八个技能 `biw-stiffness-header`（VTD-DS-071 刚度 / 模态工况头文件）
 
 `supergalileo/biw-skills` 仓库并入本仓库。那个仓库里只有两个技能，`biw-thickness-sensitivity`
