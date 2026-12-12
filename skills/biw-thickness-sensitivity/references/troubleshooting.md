@@ -48,7 +48,7 @@
 | 现象 | 原因 | 处理 |
 |---|---|---|
 | `.sens` 块数与响应数不符 | `.sens` 只写"目标 + active 约束"；落在 SPC 自由度上的位移响应也不成块 | 用 `.slk` 核对；块名按 config 推断（`MASS`? + `KTOR/KBEND`），不要按条数硬对齐 |
-| `.sens` 只有 MASS 一块 | 刚度约束是宽界（`≥1.0`），不 active → 不 retain | 给 `constraints.lower = 基线×0.995`，或用 `objective=stiffness`（`NEGKTOR` 当目标） |
+| `.sens` 只有 MASS 一块 | 刚度约束是宽界（`≥1.0`），不 active → 不 retain | 给 `constraints.lower_by_case.<LABEL> = 基线×0.995`（单工况可写标量 `lower`），或用 `objective=stiffness`（`NEGKTOR` 当目标） |
 | dK 一整块为负 | `fl`/`fr` 与载荷方向配反（K 本身是负数） | 对调 `measure.fl/fr`；`parse_sens` 会自动取正但那是兜底，报告里要说明 |
 | 块里数值比有限差分大/小整倍 | `C = T·L` 里 T 算错：多加载点时只取了 `load[0]`，或 `arm_mm` 用了半轮距 | 用 `build_dsa_deck.py` 的 `torque_Nmm` / `ktor_constant_C` 两个字段核对 |
 | 块大小 ≠ 设计变量数 | deck 与 model 的 PSHELL 集合不一致（有 `t<=0` 或无单元属性） | 用同一份 model + 同一份 config 生成与解析 |

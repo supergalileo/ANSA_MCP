@@ -271,13 +271,26 @@ def emit_case_cards(cfg, grid_ids, rid, lines, torsion_C, mode):
             raise SystemExit("未知工况类型 %s" % t)
 
     # 约束：只在 mass 目标模式下给。下界必须落在 8 字符字段内且带小数点。
+    # KTOR(N·m/deg) 与 KBEND(N/mm) 单位不同、量级差几个数量级，**不能共用一个下限**：
+    # 多工况时每个工况的下界从 constraints.lower_by_case.<LABEL> 取，缺一个就报错。
     dcon = []
     if mode == "mass":
-        low = cfg.get("constraints", {}).get("lower")
-        bound = float(low) if low is not None else 1.0
+        cons = cfg.get("constraints", {})
+        per_case = cons.get("lower_by_case") or {}
+        scalar = cons.get("lower")
         dcid = 31
         for case in cfg["cases"]:
             lab = case["label"]
+            if lab in per_case:
+                bound = float(per_case[lab])
+            elif len(cfg["cases"]) == 1:
+                # 单工况保留旧行为：没给就用 1.0（等于约束永不 active，上面已警告）
+                bound = float(scalar) if scalar is not None else 1.0
+            else:
+                raise SystemExit(
+                    "工况 %s 没有刚度下限：多工况必须用 constraints.lower_by_case.%s "
+                    "（各工况单位不同，不能共用一个标量）。参考值取该工况基线刚度×0.995"
+                    % (lab, lab))
             lines.append("DCONSTR " + f8i(dcid) + f8i(rid2[lab]) + f8r(bound))
             dcon.append(dcid)
             dcid += 1
@@ -343,18 +356,25 @@ def build(cfg, out, force=False):
                     "建议把 measure 的 fl/fr 对调")
 
     mode = objective_mode(cfg)
+    if mode == "stiffness" and len(cfg["cases"]) > 1:
+        raise SystemExit(
+            "多工况 + objective=stiffness 未支持：DESOBJ 只能指向一个响应，其余工况的刚度"
+            "不会写进 .sens（只有目标+约束才成块），等于静默只优化第一个工况。"
+            "改用 objective=mass 并给 constraints.lower_by_case（各工况各自的下限），"
+            "或拆成单工况分别跑。")
     if mode == "mass":
-        has_low = cfg.get("constraints", {}).get("lower") is not None
-        if len(cfg["cases"]) > 1 and not has_low:
+        cons = cfg.get("constraints", {})
+        missing = [c["label"] for c in cfg["cases"]
+                   if c["label"] not in (cons.get("lower_by_case") or {})]
+        if missing and len(cfg["cases"]) > 1:
+            raise SystemExit(
+                "多工况缺约束下限：%s。用 constraints.lower_by_case.<LABEL> 分别给"
+                "（各工况单位不同，不能共用一个标量）" % missing)
+        if missing:
             warnings.append(
-                "多工况只能用 MASS 当目标，刚度响应要靠 DCONSTR 保留；约束不贴近基线就"
-                "不会 active，.sens 里只剩 MASS。给 constraints.lower = 基线刚度×0.995"
-                "（或者拆成单工况用 objective=stiffness）")
-        elif not has_low:
-            warnings.append(
-                "objective=mass 且没给 constraints.lower：下界默认 1.0 远低于基线，"
-                "KTOR 多半不会被 .sens 输出（实测如此）。要么给 constraints.lower，"
-                "要么用默认的 objective=stiffness")
+                "objective=mass 且没给 constraints.lower：下界默认远低于基线，"
+                "KTOR 多半不会被 .sens 输出（实测如此）。给 constraints.lower，"
+                "或改用默认的 objective=stiffness")
     obj_id = 1 if mode == "mass" else 20
 
 

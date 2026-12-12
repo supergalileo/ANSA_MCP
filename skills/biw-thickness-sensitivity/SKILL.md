@@ -1,6 +1,6 @@
 ---
 name: biw-thickness-sensitivity
-description: 用 OptiStruct 原生 DSA（SOL 200 灵敏度输出）做白车身/副车架钣金件料厚灵敏度分析——按 VTD-DS-075 规范构造扭转/弯曲刚度与模态响应，输出 .sens/.slk 灵敏度排序、加厚/减薄方案与报告。当用户要做"料厚灵敏度""钣金件灵敏度优化""BIW sensitivity""DSA 灵敏度""刚度灵敏度系数表""按规范做灵敏度分析"，或给出白车身 .nas/.bdf 模型加减振器座节点、要求灵敏度排序时使用。
+description: 用 OptiStruct 原生 DSA（SOL 200 灵敏度输出）做白车身/副车架钣金件料厚灵敏度分析——按 VTD-DS-075 规范构造扭转/弯曲刚度响应，输出 .sens/.slk 灵敏度排序、加厚/减薄方案与报告。当用户要做"料厚灵敏度""钣金件灵敏度优化""BIW sensitivity""DSA 灵敏度""刚度灵敏度系数表""按规范做灵敏度分析"，或给出白车身 .nas/.bdf 模型加减振器座节点、要求灵敏度排序时使用。
 agent_created: true
 ---
 
@@ -8,7 +8,7 @@ agent_created: true
 
 ## 用途
 
-在**不改拓扑、只改料厚**的前提下，找出哪些钣金件对扭转刚度、弯曲刚度、模态频率影响最大，
+在**不改拓扑、只改料厚**的前提下，找出哪些钣金件对扭转刚度、弯曲刚度影响最大，
 给出"加厚最划算（%/kg）"和"减薄最不伤刚度"两张排序，作为减重与厚度方案依据。
 
 本质：用 `DEQATN` + `DRESP2` 把位移响应换算成刚度响应，再由 OptiStruct 的**解析灵敏度**
@@ -89,12 +89,28 @@ python scripts/build_dsa_deck.py config.json --check-only      # 已存在则加
 | `mass` | `DESOBJ(MIN)=1`（MASS）+ `DCONSTR` 约束刚度 | `MASS` + 只有**约束真的 active** 才有刚度块 | 多工况、或要接着做真优化 |
 
 - 约束写成 `KTOR ≥ 1.0`（宽界）→ 约束不 active → `.sens` 只有 MASS 一块。要刚度块，
-  必须给 `constraints.lower = 基线 K × 0.995`（**单位是响应本身的 N·mm/rad**，不是 N·m/deg！
-  class5 基线 2.592×10⁹ → 写 `2.580e9`）。实测该写法在 `RETAINED RESPONSES` 里标 `A`、
-  出现两块；脚本遇到 mass 模式没给 lower 会明确警告。
-- `NEGKTOR` 的块符号与 dK 相反，`parse_sens` 按名字自动翻正（名字自带 `NEG` 前缀就是干这个的）。
+  下界必须贴近基线（**单位是响应本身的 N·mm/rad**，不是 N·m/deg！class5 基线 2.592×10⁹
+  → 写 `2.580e9`）。实测该写法在 `RETAINED RESPONSES` 里标 `A`、出现两块。
+- **多工况必须一工况一下限**：`KTOR` 是 N·m/deg、`KBEND` 是 N/mm，量级差几个数量级，
+  共用一个标量必然有一个不起作用。写 `constraints.lower_by_case = {"TORSION": 2.580e9,
+  "BENDING": 2.01e4}`；缺哪个工况就报错，不再默认 1.0。
+- **多工况 + `objective=stiffness` 直接拒绝**：`DESOBJ` 只能指向一个响应，其余工况的刚度
+  不会进 `.sens`，等于静默只优化第一个工况。要么 mass + 分工况下限，要么拆开单跑。
+- `NEGKTOR` 的块符号与 dK 相反，按名字前缀（或 `response_sign`）显式翻正；
+  **不再按"90% 为负就整体取正"的统计规则翻转**——真实的负灵敏度（加厚反而变柔）会被洗掉。
+  看到 `!! dK 为负` 的提示，先确认是 fl/fr 配反还是真实现象，再决定要不要 `response_sign=-1`。
 - stiffness 模式下没有 MASS 块：质量灵敏度改用几何量，`parse_sens --inspect` 用
   `mass/t`（`mass = A·t·ρ`，对 PSHELL 精确）。
+
+### 3.3 解析的门禁
+
+`parse_sens.py` 不做"猜"：
+
+| 情况 | 行为 |
+|---|---|
+| `.sens` 块长度 ≠ 设计变量数 | 直接失败（按行号对 PID 会整体错位） |
+| 块数与 `.slk`、config 推断都对不上 | 直接失败（按量级猜名字会让 dK/dM 串位） |
+| `.slk` 是上一轮的残留 | `run_optistruct.py` 先删 `.out/.0.sens/.slk`，并校验三者 mtime 不早于本次启动 |
 
 ### 4. 求解
 
@@ -103,6 +119,8 @@ python scripts/run_optistruct.py <workdir>/st.fem --threads 14 --stop-at-sens
 ```
 
 - `--stop-at-sens`：`.0.sens` 一落地就杀进程。**灵敏度只要迭代 0**，之后是优化器真改料厚，白等。
+  杀之前会等 `.slk` 写出响应名；杀之后等文件大小稳定，并校验 `.out/.slk/.0.sens` 都是**本次**
+  写的（mtime、非空、`.slk` 里有 `C;K"..."`）。缺一个就返回 1，别拿旧结果去排序。
 - 实测（OptiStruct 2020，本机）：class5 副车架 66 899 壳 / 41 万自由度 → **18 s**；
   8.6 M 自由度 BIW 静力约 15 min、DSA 约 50 min（提前停省一半）。
 - **磁盘**：这类模型产生 50–80 GB scratch（`*.rs~`），跑完必须清。

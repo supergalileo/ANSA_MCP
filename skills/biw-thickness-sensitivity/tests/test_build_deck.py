@@ -29,6 +29,7 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -256,6 +257,38 @@ def main():
         check("mass mode without a real bound warns about the missing block",
               any("constraints.lower" in w for w in i7["warnings"]), i7["warnings"])
 
+        # 多工况：每个工况必须有**自己的**刚度下限（单位不同，不能共用）
+        cfg_two_mass = make_cfg(model, tmp, objective="mass")
+        cfg_two_mass["cases"].append(dict(cfg_two_mass["cases"][0], label="TORSION2"))
+        cfg_two_mass["constraints"] = {"lower_by_case": {"TORSION": 2580000.0,
+                                                         "TORSION2": 20100.0}}
+        bd.build(cfg_two_mass, tmp / "two_mass.fem")
+        Ltm = lines_of(tmp / "two_mass.fem")
+        dcon2 = [x for x in Ltm if x.startswith("DCONSTR")]
+        check("multi-case gets one DCONSTR per case", len(dcon2) == 2, dcon2)
+        check("multi-case bounds differ per case",
+              dcon2[0][24:32].strip() != dcon2[1][24:32].strip(),
+              [x[24:32] for x in dcon2])
+        check("multi-case keeps DCONADD", any(x.startswith("DCONADD") for x in Ltm))
+
+        cfg_two_bad = json.loads(json.dumps(cfg_two_mass))
+        cfg_two_bad["constraints"] = {"lower": 1.0}
+        try:
+            bd.build(cfg_two_bad, tmp / "two_bad.fem")
+            check("multi-case with a shared scalar bound is refused", False)
+        except SystemExit as e:
+            check("multi-case with a shared scalar bound is refused",
+                  "lower_by_case" in str(e), e)
+
+        cfg_two_stiff = make_cfg(model, tmp, objective="stiffness")
+        cfg_two_stiff["cases"].append(dict(cfg_two_stiff["cases"][0], label="TORSION2"))
+        try:
+            bd.build(cfg_two_stiff, tmp / "two_stiff.fem")
+            check("multi-case + objective=stiffness is refused", False)
+        except SystemExit as e:
+            check("multi-case + objective=stiffness is refused",
+                  "DESOBJ" in str(e), e)
+
         # 单工况默认 stiffness，多工况默认 mass
         check("auto mode is stiffness for one case", bd.objective_mode(cfg) == "stiffness")
         cfg_two = json.loads(json.dumps(cfg))
@@ -306,17 +339,24 @@ def main():
         check("parse_sens returns 0", rc == 0, rc)
         check("two rows out of a 3 DV fixture", len(rows) == 3, len(rows))
         check("dK is converted N.mm/rad -> N.m/deg per mm",
-              abs(float(rows[0]["dK_Nmdeg_per_mm"]) - 3.0e8 * (3.14159265 / 180) / 1000) < 1.0,
+              abs(abs(float(rows[0]["dK_Nmdeg_per_mm"])) - 3.0e8 * (3.14159265 / 180) / 1000) < 1.0,
               rows[0]["dK_Nmdeg_per_mm"])
-        check("sign normalised to positive (zeros must not dilute it)",
-              all(float(r["dK_Nmdeg_per_mm"]) > 0 for r in rows[:2]), [r["dK_Nmdeg_per_mm"] for r in rows])
+        check("negative dK is NOT auto-flipped (0.0 must not trigger a sign change)",
+              all(float(r["dK_Nmdeg_per_mm"]) <= 0 for r in rows),
+              [r["dK_Nmdeg_per_mm"] for r in rows])
         check("K0 read from the retained-response table",
               abs(json.load(open(tmp / "sens_meta.json"))["k0"] - 2.592e9 * 3.14159265 / 180 / 1000) < 1,
               json.load(open(tmp / "sens_meta.json"))["k0"])
         check("dM comes from the MASS block", rows[0]["dM_src"] == "sens", rows[0]["dM_src"])
+        # 两个块（MASS + KTOR）才和 c.json 的 mass 模式对得上：严格校验下
+        # 单块 .sens 无法映射响应名，会直接失败
         sensp = tmp / "jobp.0.sens"
-        sensp.write_text("\n".join(" %14.6E" % v for v in (3.0e8, 2.0e8, 0.0)) + "\n",
-                         encoding="utf-8")
+        sensp.write_text(
+            "\n".join(" %14.6E" % v for v in (1.0e-3, 1.0e-3, 1.0e-3)) + "\n\n" +
+            "\n".join(" %14.6E" % v for v in (3.0e8, 2.0e8, 0.0)) + "\n",
+            encoding="utf-8")
+        (tmp / "jobp.0.slk").write_text('C;K"MASS - MASS"\nC;K"KTOR - EQATN"\n',
+                                        encoding="utf-8")
         ps.main([str(sensp), "--model", str(model_p), "--config", str(tmp / "c.json"),
                  "--out", str(tmp / "p.csv")])
         check("K0 read from an unsigned retained value",
@@ -340,6 +380,51 @@ def main():
               rows2[0]["dK_Nmdeg_per_mm"])
         check("stiffness mode has no dM in the .sens", "dM_kg_per_mm" not in rows2[0],
               list(rows2[0]))
+
+        # response_sign 显式翻转
+        cfgp3 = json.loads(json.dumps(cfgp))
+        cfgp3["response_sign"] = -1
+        (tmp / "c3.json").write_text(json.dumps(cfgp3), encoding="utf-8")
+        out3 = tmp / "flip.csv"
+        ps.main([str(sens), "--model", str(model_p), "--config", str(tmp / "c3.json"),
+                 "--out", str(out3)])
+        rows3 = list(csv.DictReader(open(out3, encoding="utf-8-sig")))
+        check("response_sign=-1 flips dK explicitly",
+              all(float(r["dK_Nmdeg_per_mm"]) >= 0 for r in rows3),
+              [r["dK_Nmdeg_per_mm"] for r in rows3])
+        cfgp4 = json.loads(json.dumps(cfgp))
+        cfgp4["response_sign"] = 2
+        (tmp / "c4.json").write_text(json.dumps(cfgp4), encoding="utf-8")
+        try:
+            ps.main([str(sens), "--model", str(model_p), "--config", str(tmp / "c4.json"),
+                     "--out", str(tmp / "bad.csv")])
+            check("response_sign must be +1/-1", False)
+        except SystemExit as e:
+            check("response_sign must be +1/-1", "response_sign" in str(e), e)
+
+        # 块长度与设计变量数不等 → 直接失败，不再"警告后照排"
+        sens_bad = tmp / "bad.0.sens"
+        sens_bad.write_text(" 1.0E+00\n 2.0E+00\n", encoding="utf-8")
+        try:
+            ps.main([str(sens_bad), "--model", str(model_p), "--config", str(tmp / "c.json"),
+                     "--out", str(tmp / "bad2.csv")])
+            check("block length mismatch is fatal", False)
+        except SystemExit as e:
+            check("block length mismatch is fatal", "块长度" in str(e), e)
+
+        # 响应名对不上（.slk 与 config 都不是块数）→ 直接失败
+        sens_odd = tmp / "odd.0.sens"
+        sens_odd.write_text("\n".join(" %14.6E" % v for v in (1.0, 2.0, 3.0)) + "\n\n"
+                            + "\n".join(" %14.6E" % v for v in (4.0, 5.0, 6.0)) + "\n\n"
+                            + "\n".join(" %14.6E" % v for v in (7.0, 8.0, 9.0)) + "\n",
+                            encoding="utf-8")
+        (tmp / "odd.0.slk").write_text('C;K"MASS - MASS"\n', encoding="utf-8")
+        try:
+            ps.main([str(sens_odd), "--model", str(model_p), "--config", str(tmp / "c.json"),
+                     "--out", str(tmp / "odd.csv")])
+            check("unmappable response names are fatal", False)
+        except SystemExit as e:
+            check("unmappable response names are fatal", "对不上" in str(e), e)
 
         # MASS 缺失时用 inspect.json 的几何质量
         insp = tmp / "inspect.json"
@@ -401,6 +486,25 @@ def main():
         check("sens_ready rejects a file without trailing newline", not ro.sens_ready(str(sp)))
         sp.write_text("0.1\n0.2\n" + " " * 120 + "\n", encoding="utf-8")
         check("sens_ready accepts a complete block", ro.sens_ready(str(sp)))
+        # 上一轮的 .slk 必须被清掉，否则 parse_sens 会读到旧响应名
+        for ext, body in ((".out", "old"), (".0.sens", "old"), (".slk", 'C;K"OLD - MASS"')):
+            (tmp / ("st" + ext)).write_text(body, encoding="utf-8")
+        removed = ro.cleanup_stale(str(tmp), "st")
+        check("cleanup_stale removes .out/.0.sens/.slk",
+              sorted(removed) == ["st.0.sens", "st.out", "st.slk"], removed)
+        check("cleanup_stale actually deletes them",
+              not any((tmp / ("st" + e)).exists() for e in (".out", ".0.sens", ".slk")))
+
+        fresh = tmp / "fresh.slk"
+        fresh.write_text('C;K"MASS - MASS"\n', encoding="utf-8")
+        ok, why = ro.from_this_run(str(fresh), time.time() - 5)
+        check("from_this_run accepts a file written now", ok, why)
+        ok2, why2 = ro.from_this_run(str(fresh), time.time() + 3600)
+        check("from_this_run rejects a file older than the run", not ok2 and "stale" in why2, why2)
+        empty = tmp / "empty.slk"
+        empty.write_text("", encoding="utf-8")
+        check("has_names rejects an empty/headerless .slk", not ro.has_names(str(empty)))
+        check("has_names accepts a real response line", ro.has_names(str(fresh)))
         rc = ro.main(["--help"]) if False else 0
         src = (SCRIPTS / "run_optistruct.py").read_text(encoding="utf-8")
         check("no hardcoded solver path in the source",

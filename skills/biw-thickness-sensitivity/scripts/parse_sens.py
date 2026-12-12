@@ -1,16 +1,20 @@
 #!/usr/bin/env python
 """把 <job>.0.sens 解析成 CSV：原始偏导 + 派生的刚度/质量指标。
 
-.sens 没有表头 —— 响应名优先从同名 .slk（`"NAME - TYPE"`）里取；取不到再用 config
-推断（块序 = 目标 MASS + 各工况的合成响应 KTOR/KBEND，2026-12-10 实测就是这个顺序），
-最后才按量级猜。块序 = 响应顺序；行序 = DESVAR 顺序（= PSHELL 在 deck 里出现的顺序）。
+.sens 没有表头 —— 响应名优先从同名 .slk（`"NAME - TYPE"`）里取；对不上就用 config
+推断（块序 = 目标 MASS + 各工况的合成响应 KTOR/KBEND，2026-12-10 实测就是这个顺序）。
+**两者都对不上、或块长度与设计变量数不等时直接失败**：按量级猜名字会让 dK/dM 串位，
+排序看着正常却全错。块序 = 响应顺序；行序 = DESVAR 顺序（= PSHELL 在 deck 里出现的顺序）。
+
+符号不自动翻转：`NEGKTOR` 前缀已经自解释；fl/fr 配反只打印提示，要翻转就写
+config 的 `response_sign=-1`（真实负灵敏度不能被统计规则洗成正的）。
 
 踩过的坑（2026-12-10）：
   * `.slk` 里会列出**全部**响应，但 `.sens` 只写「目标 + 约束」那些（实测：4 个位移响应
     一个块都没有，只有 MASS 和 KTOR）。所以块名要用 config 里"实际会成块"的那份来对，
     按条数硬对齐会把 dK 当成 dM。
-  * 符号归一以前用 `neg >= 0.9*len(vals)`，可薄弱件灵敏度常常**正好为 0.0**，
-    25 件里 6 个 0 就让归一失效、报告整篇变负数。改成按非零项统计。
+  * 曾经按"90% 为负就整体取正"归一：这会把真实的负灵敏度（加厚反而变柔）洗成正的。
+    2026-12-12 起只提示不改符号，翻转必须显式 `response_sign`。
 
 用法:
     python parse_sens.py <job.0.sens> --model model.nas --config config.json [--out res.csv]
@@ -72,23 +76,6 @@ def expected_names(cfg):
     return out
 
 
-def guess_names(blocks):
-    out = []
-    for b in blocks:
-        m = max(abs(v) for v in b)
-        if m < 0.2:
-            out.append("MASS")
-        elif m > 1e4:
-            out.append("STIFF")
-        else:
-            out.append("DISP")
-    seen, res = {}, []
-    for n in out:
-        seen[n] = seen.get(n, 0) + 1
-        res.append(n if seen[n] == 1 else "%s%d" % (n, seen[n]))
-    return res
-
-
 def read_pshell(model):
     out = []
     with open(model, "r", errors="replace", newline="") as fh:
@@ -124,9 +111,12 @@ def main(argv=None):
     n_dv = len(ps)
 
     blocks = parse_blocks(a.sens)
-    if any(len(b) != n_dv for b in blocks):
-        print("!! 块尺寸 %s 与设计变量数 %d 不一致" % ([len(b) for b in blocks], n_dv))
-        print("   检查：是否存在被过滤掉的 PSHELL（T<=0）、或 deck 与 model 不匹配")
+    bad = [len(b) for b in blocks if len(b) != n_dv]
+    if bad:
+        raise SystemExit(
+            ".sens 块长度 %s 与设计变量数 %d 不一致：按行号对 PID 的映射会整体错位，"
+            "不输出排序。检查被过滤掉的 PSHELL(T<=0)、design_vars.pids，或 deck 与 model 是否同一次"
+            % (bad, n_dv))
 
     slk = os.path.splitext(a.sens)[0] + ".slk"
     names = names_from_slk(slk)
@@ -139,9 +129,11 @@ def main(argv=None):
                 print("   按 config 推断：%s" % cand)
             names = cand
         else:
-            print("   响应名对不上（.slk %s / config %s / 块数 %d）→ 按量级推断"
-                  % (names, cand, len(blocks)))
-            names = guess_names(blocks)
+            raise SystemExit(
+                ".sens 有 %d 块，但 .slk 给出 %s、config 推断 %s —— 两者都对不上，"
+                "无法确认块与响应的映射。按量级猜名字会让 dK/dM 串位，不输出排序。"
+                "检查 .slk 是否上一次求解的残留（run_optistruct.py 应清理）、"
+                "或 config 的 cases 与 deck 是否一致" % (len(blocks), names, cand))
     print("响应块：%s" % names)
 
     comp_key = None
@@ -153,8 +145,14 @@ def main(argv=None):
         if nm.upper().replace("NEG", "") == "KBEND":
             comp_key, comp_name = "dKB_N_per_mm", nm
             break
-    # NEGKTOR 是"目标 = 最小化负刚度"，块里的符号与 dK 相反
-    comp_sign = -1.0 if (comp_name or "").upper().startswith("NEG") else 1.0
+    # 符号只来自两处：显式配置 response_sign，或响应名里的 NEG 前缀
+    # （NEGKTOR = 目标取负刚度，块内符号与 dK 相反）。不再按统计结果翻转：
+    # 真实的负灵敏度（加厚反而变柔）会被那种写法洗成正的。
+    cfg_sign = cfg.get("response_sign")
+    if cfg_sign is not None and float(cfg_sign) not in (1.0, -1.0):
+        raise SystemExit("response_sign 只能是 +1 或 -1，收到 %r" % cfg_sign)
+    name_sign = -1.0 if (comp_name or "").upper().startswith("NEG") else 1.0
+    comp_sign = float(cfg_sign) if cfg_sign is not None else name_sign
 
     # 质量灵敏度：MASS 块优先；没有就用 --inspect 的几何质量（mass ∝ t，dM = m/t 是精确值）
     mass_by_pid = {}
@@ -194,21 +192,15 @@ def main(argv=None):
                 rec["dKB_per_kg"] = round(dk / dm, 1)
         rows.append(rec)
 
-    # 符号归一：若非零项几乎全部同号为负（载荷方向所致），统一取正，使"正 = 加厚变刚"。
-    # 注意：弱件灵敏度常常正好为 0.0，统计时必须排除零项，否则归一被 0 稀释掉。
+    # 只提示、不改符号：90% 为负可能是 fl/fr 与载荷方向配反，也可能是真实的负灵敏度。
+    # 让用户用 response_sign 显式决定，别让工具替物理做决定。
     if comp_key:
-        vals = [r[comp_key] for r in rows]
-        nz = [v for v in vals if abs(v) > 1e-12]
+        nz = [v for v in (r[comp_key] for r in rows) if abs(v) > 1e-12]
         neg = sum(1 for v in nz if v < 0)
         if nz and neg >= 0.9 * len(nz):
-            for r in rows:
-                r[comp_key] = round(-r[comp_key], 6)
-                if "dK_per_kg" in r:
-                    r["dK_per_kg"] = -r["dK_per_kg"]
-                if "dKB_per_kg" in r:
-                    r["dKB_per_kg"] = -r["dKB_per_kg"]
-            print("!! .sens 里 %d/%d 项 dK 为负（fl/fr 与载荷方向配反所致），已统一取正："
-                  "正 = 加厚变刚" % (neg, len(nz)))
+            print("!! %d/%d 项 dK 为负：要么 fl/fr 与载荷方向配反（改测量点），要么这就是"
+                  "真实的负灵敏度。确认后可用 config 的 response_sign=-1 显式翻转；"
+                  "本工具不自动改符号。" % (neg, len(nz)))
 
     out = a.out or os.path.join(os.path.dirname(os.path.abspath(a.sens)), "sens_rank.csv")
     keys = list(rows[0])
@@ -225,7 +217,10 @@ def main(argv=None):
         txt = open(outf, errors="replace").read()
         m = re.search(r"EQATN\s+(?:(?:NEG)?)KTOR\s+\d+\s+--\s+--\s+([-+]?[0-9.]+E[-+][0-9]+)", txt)
         if m:
-            k0 = abs(float(m.group(1))) * (math.pi / 180.0) / 1000.0
+            raw0 = float(m.group(1))
+            k0 = abs(raw0) * (math.pi / 180.0) / 1000.0
+            if raw0 < 0:
+                print("!! .out 里 KTOR 为负：检查 fl/fr 与载荷方向；排序仍按 |K| 给出")
     print("基线刚度 K0 = %s N·m/deg" % ("%.0f" % k0 if k0 else "未读到（看 .out）"))
 
     meta = dict(sens=os.path.abspath(a.sens), csv=os.path.abspath(out), k0=k0,

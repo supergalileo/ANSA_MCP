@@ -13,7 +13,7 @@ DSA ~50 min，提前停可省掉后半程。
 config 的 `solver_bat` > 自动发现）。不要在这里写死某台机器的盘符路径：换台机器就是
 错的路径，而且照样能"跑起来"，然后 10 分钟后才发现找的是空目录。
 """
-import argparse, glob, json, os, subprocess, sys, time
+import argparse, glob, json, os, re, subprocess, sys, time
 
 # <盘>:/<模板>/<年限>/hwsolvers/scripts/optistruct.bat
 TEMPLATES = ("Altair", r"Program Files\Altair", r"Program Files (x86)\Altair",
@@ -41,6 +41,52 @@ def sens_ready(path):
     with open(path, "rb") as fh:
         fh.seek(-1, os.SEEK_END)
         return fh.read(1) in (b"\n", b"\r")
+
+
+SLK_NAME = re.compile(r'C;K"[A-Za-z0-9_]+ - [A-Z]+"')
+
+
+def has_names(path):
+    """`.slk` 里至少有一条 `C;K"NAME - TYPE"`：只有文件头不算写完。"""
+    if not os.path.exists(path) or os.path.getsize(path) == 0:
+        return False
+    raw = open(path, encoding="latin-1", errors="replace").read()
+    return bool(SLK_NAME.search(raw))
+
+
+def from_this_run(path, t0, min_size=1):
+    """文件存在、非空、且 mtime 不早于本次启动（防读到上一次的残留）。"""
+    if not os.path.exists(path):
+        return False, "missing"
+    if os.path.getsize(path) < min_size:
+        return False, "empty"
+    if os.path.getmtime(path) < t0 - 2:
+        return False, "stale (mtime 早于本次启动)"
+    return True, "ok"
+
+
+def cleanup_stale(wd, name):
+    """删掉上一轮的 .out/.0.sens/.slk（返回删掉的文件名）。"""
+    removed = []
+    for ext in (".out", ".0.sens", ".slk"):
+        p = os.path.join(wd, name + ext)
+        if os.path.exists(p) and os.path.getsize(p) > 0:
+            os.remove(p)
+            removed.append(os.path.basename(p))
+    return removed
+
+
+def wait_stable(paths, timeout=30.0):
+    """等文件大小连续两次采样不变（taskkill 之后被截断的文件还没写完）。"""
+    t_end = time.time() + timeout
+    last = None
+    while time.time() < t_end:
+        sizes = [(os.path.getsize(p) if os.path.exists(p) else -1) for p in paths]
+        if sizes == last:
+            return True
+        last = sizes
+        time.sleep(3)
+    return False
 
 
 def tail_text(out_path):
@@ -88,10 +134,11 @@ def main(argv=None):
     name = os.path.splitext(os.path.basename(deck))[0]
     out = os.path.join(wd, name + ".out")
     sens = os.path.join(wd, name + ".0.sens")
+    slk = os.path.join(wd, name + ".slk")
 
-    for f in (out, sens):
-        if os.path.exists(f) and os.path.getsize(f) > 0:
-            os.remove(f)
+    # 三种旧产物都要清：只删 .out/.sens 时，上一轮的 .slk 会让 parse_sens 读到
+    # **上一次的响应名**——比读不到更危险，排序会对着错的名字做。
+    cleanup_stale(wd, name)
 
     cmd = ["cmd", "/c", a.solver_bat, os.path.basename(deck), "-nt", str(a.threads)]
     t0 = time.time()
@@ -107,7 +154,7 @@ def main(argv=None):
         if mk != last:
             print("  [%5.1f min] %s" % (el, mk), flush=True)
             last = mk
-        if a.stop_at_sens and sens_ready(sens):
+        if a.stop_at_sens and sens_ready(sens) and has_names(slk):
             print("  [%5.1f min] %s 已写出 → 终止求解" % (el, os.path.basename(sens)), flush=True)
             subprocess.run(["taskkill", "/F", "/T", "/PID", str(p.pid)],
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -123,19 +170,33 @@ def main(argv=None):
             break
 
     el = (time.time() - t0) / 60.0
-    ok = os.path.exists(sens) and os.path.getsize(sens) > 0
+    if stopped_early:
+        wait_stable([out, sens, slk])
+
+    checks = {"out": from_this_run(out, t0, 1),
+              "sens": from_this_run(sens, t0, 1),
+              "slk": from_this_run(slk, t0, 1)}
+    if checks["slk"][0] and not has_names(slk):
+        checks["slk"] = (False, "没有响应名（只写了文件头）")
+    bad = {k: v for k, v in checks.items() if not v[0]}
+
     print("\n完成：%s  用时 %.1f min  %s  deck=%s"
-          % ("是" if ok else "否", el,
+          % ("是" if not bad else "否", el,
              "(提前终止，已拿到 .0.sens)" if stopped_early else "",
              os.path.basename(deck)))
-    if not ok:
-        print("没有 .0.sens —— 看 %s 里的 ERROR" % out)
-        marker = tail_marker(out, ["ERROR", "PROGRAM STOPPED"])
-        print("最后标记: %s" % marker)
+    if bad:
+        for k, (ok, why) in checks.items():
+            print("  %-4s %-8s %s" % (k, "OK" if ok else "BAD", why))
+        print("  三种产物必须都是**本次**写的：.out 给基准刚度、.slk 给响应名、"
+              "`.0.sens` 给灵敏度。缺一个就不要跑 parse_sens。")
+        if stopped_early:
+            print("  （提前终止时被杀进程可能截断 .out/.slk；去掉 --stop-at-sens 重跑一次最稳）")
+        print("最后标记: %s" % tail_marker(out, ["ERROR", "PROGRAM STOPPED"]))
         errs = [ln.strip() for ln in tail_text(out).splitlines() if "ERROR" in ln]
         for ln in errs[:5]:
             print("  " + ln)
         return 1
+    print("  产物均来自本次运行：.out / .slk / .0.sens")
     return 0
 
 
